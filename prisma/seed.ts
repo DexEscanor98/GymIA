@@ -27,6 +27,7 @@ for (const [email, name, role] of definitions) {
       emailVerified: true,
       phoneNumber: `+52550000000${definitions.findIndex(([demoEmail]) => demoEmail === email) + 1}`,
       phoneNumberVerified: true,
+      ...(role === 'CLIENT' ? { username: 'mariana_fit' } : {}),
     },
   });
   users.push({ ...user, role });
@@ -117,6 +118,7 @@ await db.$transaction(async (tx) => {
         name: names[i],
         email: i === 0 ? 'cliente@gymia.test' : null,
         userId: i === 0 ? users[3].id : null,
+        accessCode: String(1001 + i),
         trainerId: i % 2 === 0 ? users[2].id : null,
         preference: i % 2 === 0 ? 'WOMAN' : 'ANY',
       },

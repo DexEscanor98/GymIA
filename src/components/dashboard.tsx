@@ -13,6 +13,8 @@ import {
   Clock3,
   CreditCard,
   Dumbbell,
+  FileSpreadsheet,
+  Keyboard,
   LayoutDashboard,
   LogOut,
   MailCheck,
@@ -40,6 +42,7 @@ import { LogoUpload } from './logo-upload';
 import { PushNotifications } from './push-notifications';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
 import { OfflineSalesDesk } from './offline-sales-desk';
+import { ExcelImportDialog } from './excel-import-dialog';
 import {
   addOfflineSale,
   getOfflineSales,
@@ -147,6 +150,15 @@ export function Dashboard({
     tenantId?: string;
   } | null>(null);
   const [newGymDraft, setNewGymDraft] = useState<{ name: string; slug: string } | null>(null);
+  const [excelImportOpen, setExcelImportOpen] = useState(false);
+  const [quickCode, setQuickCode] = useState('');
+  const [quickKioskResult, setQuickKioskResult] = useState<{
+    ok: boolean;
+    outcome: string;
+    title: string;
+    message: string;
+    warning?: string | null;
+  } | null>(null);
   const scanLock = useRef(false);
   const qrDialog = useRef<HTMLDialogElement>(null);
   const load = useCallback(async () => {
@@ -627,7 +639,9 @@ export function Dashboard({
       : ['overview', 'training', 'schedule', ...(trainer ? ['members', 'team'] : [])].includes(id),
   );
   const visible = w.members.filter((m) =>
-    `${m.name} ${m.email || ''} ${m.phone || ''}`.toLowerCase().includes(search.toLowerCase()),
+    `${m.name} ${m.email || ''} ${m.phone || ''} ${m.accessCode || ''} ${m.personUsername || ''}`
+      .toLowerCase()
+      .includes(search.toLowerCase()),
   );
   const date = (value: string | Date, pattern = 'dd MMM, HH:mm') =>
     formatInTimeZone(new Date(value), w.tenant.timezone, pattern, { locale: es });
@@ -898,9 +912,19 @@ export function Dashboard({
                   </button>
                   <button className="button secondary" onClick={() => op.link()}>
                     <Plus size={18} />
-                    Vincular por ID
+                    Vincular por ID / @usuario
+                  </button>
+                  <button className="button secondary" onClick={() => setExcelImportOpen(true)}>
+                    <FileSpreadsheet size={18} />
+                    Importar Excel
                   </button>
                 </>
+              )}
+              {page === 'access' && staff && (
+                <Link className="button primary" href="/kiosco">
+                  <Keyboard size={18} />
+                  Pantalla Kiosco (Teclado)
+                </Link>
               )}
               {page === 'products' && (
                 <button
@@ -1322,13 +1346,20 @@ export function Dashboard({
                       owner
                         ? [
                             'Cliente',
-                            'ID Gymia',
+                            'Código / ID',
                             'Membresía',
                             'Vencimiento',
                             'Entrenador',
                             'Acciones',
                           ]
-                        : ['Cliente', 'Membresía', 'Vencimiento', 'Entrenador', 'Acciones']
+                        : [
+                            'Cliente',
+                            'Código',
+                            'Membresía',
+                            'Vencimiento',
+                            'Entrenador',
+                            'Acciones',
+                          ]
                     }
                   >
                     {visible.map((m) => {
@@ -1343,13 +1374,21 @@ export function Dashboard({
                               <Avatar name={m.name} />
                               <div>
                                 <strong>{m.name}</strong>
-                                <small>{m.email || 'Sin correo registrado'}</small>
+                                <small>
+                                  {m.personUsername ? `@${m.personUsername} · ` : ''}
+                                  {m.email || m.phone || 'Sin contacto'}
+                                </small>
                               </div>
                             </div>
                           </td>
-                          {owner && (
-                            <td>{m.personPublicId ? <code>{m.personPublicId}</code> : '—'}</td>
-                          )}
+                          <td>
+                            {m.accessCode ? <code>{m.accessCode}</code> : '—'}
+                            {owner && m.personPublicId && (
+                              <small style={{ display: 'block', marginTop: 2 }}>
+                                <code>{m.personPublicId}</code>
+                              </small>
+                            )}
+                          </td>
                           <td>
                             {s ? (
                               <>
@@ -1707,12 +1746,58 @@ export function Dashboard({
                   </button>
                 </div>
                 <div className="manual-access">
+                  <form
+                    className="kiosk-inline-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!quickCode.trim()) return;
+                      try {
+                        const res = await run('visit.kiosk', {
+                          code: quickCode.trim(),
+                          branchId: branch,
+                          mode: 'AUTO',
+                        });
+                        if (res) setQuickKioskResult(res);
+                        setQuickCode('');
+                      } catch (err) {
+                        setToast(err instanceof Error ? err.message : 'Error al validar código.');
+                      }
+                    }}
+                  >
+                    <label>
+                      Registro rápido por código corto o @usuario (Enter)
+                      <input
+                        value={quickCode}
+                        onChange={(e) => setQuickCode(e.target.value)}
+                        placeholder="Ej. 1001 o @mariana"
+                      />
+                    </label>
+                    <button className="button primary" disabled={busy || !quickCode.trim()}>
+                      Validar entrada / salida
+                    </button>
+                  </form>
+                  {quickKioskResult && (
+                    <div
+                      className={`kiosk-inline-alert ${
+                        quickKioskResult.outcome === 'ENTER_WARNING'
+                          ? 'warn'
+                          : quickKioskResult.ok
+                            ? 'ok'
+                            : 'deny'
+                      }`}
+                      role="status"
+                    >
+                      <strong>{quickKioskResult.title}</strong>
+                      <span>{quickKioskResult.message}</span>
+                    </div>
+                  )}
                   <label>
-                    Registro manual
+                    Registro manual por lista
                     <select id="manual-member">
                       <option value="">Seleccionar cliente</option>
                       {w.members.map((m) => (
                         <option key={m.id} value={m.id}>
+                          {m.accessCode ? `[${m.accessCode}] ` : ''}
                           {m.name}
                         </option>
                       ))}
@@ -1729,7 +1814,14 @@ export function Dashboard({
                   >
                     Registrar {scanDirection === 'enter' ? 'entrada' : 'salida'}
                   </button>
-                  <small>La salida se permite aunque la membresía haya vencido.</small>
+                  <small>
+                    La salida se permite aunque la membresía haya vencido. Para recepción con
+                    teclado dedicado usa{' '}
+                    <Link href="/kiosco" style={{ textDecoration: 'underline' }}>
+                      Pantalla Kiosco
+                    </Link>
+                    .
+                  </small>
                 </div>
               </section>
               {camera && (
@@ -2307,7 +2399,12 @@ export function Dashboard({
             <span className="eyebrow">{w.tenant.name}</span>
             <img src={qr.url} alt={`QR de acceso de ${qr.member.name}`} width={260} height={260} />
             <h2>{qr.member.name}</h2>
-            <p>Presenta tu QR al entrar y al salir.</p>
+            {qr.member.accessCode && (
+              <p>
+                Código corto para teclado: <strong>{qr.member.accessCode}</strong>
+              </p>
+            )}
+            <p>Presenta tu QR o ingresa tu código corto al entrar y al salir.</p>
           </div>
           <div className="inline-actions">
             <a className="button primary" href={qr.url} download={`credencial-${qr.member.id}.png`}>
@@ -2334,6 +2431,12 @@ export function Dashboard({
           </p>
         </dialog>
       )}
+      <ExcelImportDialog
+        open={excelImportOpen}
+        tenantId={w.tenant.id}
+        onClose={() => setExcelImportOpen(false)}
+        onImported={load}
+      />
       {legalCheckout && (
         <LegalCheckoutDialog
           open

@@ -6,12 +6,13 @@ import { ContactVerificationForm } from '@/components/contact-verification-form'
 export default async function VerifyAccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ email?: string }>;
+  searchParams: Promise<{ email?: string; next?: string }>;
 }) {
+  const { email = '', next } = await searchParams;
+  const safeNext = next === '/setup-gym' || next === '/personal' ? next : '/';
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
-    const { email = '' } = await searchParams;
-    return <ContactVerificationForm email={email} />;
+    return <ContactVerificationForm email={email} nextHref={safeNext} />;
   }
   const user = await db.user.findUnique({
     where: { id: session.user.id },
@@ -46,6 +47,7 @@ export default async function VerifyAccountPage({
       email={user.email}
       emailVerified={user.emailVerified}
       canSkip
+      nextHref={safeNext}
       phoneNumber={user.phoneNumber ?? ''}
       phoneVerified={user.phoneNumberVerified}
       gymSubscriptions={gymSubscriptions.map((subscription) => ({

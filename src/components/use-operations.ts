@@ -82,6 +82,13 @@ export function useOperations(
             required: false,
           },
           {
+            name: 'accessCode',
+            label: 'Código corto para kiosco (opcional)',
+            value: m?.accessCode || '',
+            required: false,
+            hint: 'Número o clave corta para registrarse con teclado (si lo dejas vacío se asigna automático).',
+          },
+          {
             name: 'preference',
             label: 'Preferencia para entrenamiento',
             type: 'select',
@@ -105,8 +112,8 @@ export function useOperations(
         [
           {
             name: 'publicId',
-            label: 'ID único de persona Gymia',
-            hint: 'Pide a la persona el ID Gymia que aparece en su cuenta personal. Es único y permanente.',
+            label: 'ID Gymia (PER-...) o @usuario',
+            hint: 'Pide a la persona su @usuario único o su ID Gymia desde su app personal.',
           },
         ],
         (v) => ({ ...v, id: m?.id }),

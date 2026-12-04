@@ -23,6 +23,7 @@ const memberActions = [
   'membership.resume',
   'membership.cancel',
   'membership.reject',
+  'visit.kiosk',
   'visit.enter',
   'visit.exit',
   'visit.closeStale',

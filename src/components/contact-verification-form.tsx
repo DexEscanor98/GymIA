@@ -11,6 +11,7 @@ export function ContactVerificationForm({
   emailVerified = false,
   phoneVerified = false,
   canSkip = false,
+  nextHref = '/',
   gymSubscriptions = [],
   personalSubscriptionActive = false,
 }: {
@@ -19,6 +20,7 @@ export function ContactVerificationForm({
   emailVerified?: boolean;
   phoneVerified?: boolean;
   canSkip?: boolean;
+  nextHref?: string;
   gymSubscriptions?: { tenantId: string; gymName: string }[];
   personalSubscriptionActive?: boolean;
 }) {
@@ -88,7 +90,7 @@ export function ContactVerificationForm({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo verificar el código.');
       setNotice('Teléfono verificado. Ya puedes continuar.');
-      window.location.assign('/');
+      window.location.assign(nextHref);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo verificar el código.');
     } finally {
@@ -146,7 +148,7 @@ export function ContactVerificationForm({
           {emailVerified || phoneVerified ? (
             <div className="verification-complete">
               <p>Ya tienes un medio de contacto verificado.</p>
-              <Link className="button primary wide" href="/">
+              <Link className="button primary wide" href={nextHref}>
                 Continuar <ArrowRight size={18} />
               </Link>
             </div>
@@ -213,7 +215,7 @@ export function ContactVerificationForm({
           )}
 
           {canSkip && !emailVerified && !phoneVerified && (
-            <Link className="button secondary wide" href="/">
+            <Link className="button secondary wide" href={nextHref}>
               Omitir por ahora <ArrowRight size={18} />
             </Link>
           )}

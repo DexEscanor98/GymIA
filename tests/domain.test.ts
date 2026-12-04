@@ -7,6 +7,20 @@ import {
   openStatus,
   DAY_MS,
 } from '../src/lib/domain';
+import {
+  expiringWarning,
+  isValidAccessCode,
+  isValidUsername,
+  nextNumericAccessCode,
+  normalizeAccessCode,
+  normalizeUsername,
+} from '../src/lib/access-codes';
+import {
+  detectColumnMapping,
+  parseCsvBuffer,
+  parseFlexibleDate,
+  parseSpreadsheetFile,
+} from '../src/server/excel-import';
 describe('reglas del gimnasio', () => {
   const now = new Date('2026-09-18T18:00:00Z');
   const active = {
@@ -53,5 +67,63 @@ describe('reglas del gimnasio', () => {
         now,
       ),
     ).toEqual({ open: false, label: 'Festivo' });
+  });
+});
+
+describe('códigos cortos, @usuario y avisos de vencimiento', () => {
+  it('normaliza y valida @usuarios únicos y códigos cortos', () => {
+    expect(normalizeUsername(' @Mariana_Fit ')).toBe('mariana_fit');
+    expect(isValidUsername('@carlos.99')).toBe(true);
+    expect(isValidUsername('ab')).toBe(false);
+    expect(isValidUsername('con espacio')).toBe(false);
+    expect(normalizeAccessCode(' #10 42 ')).toBe('1042');
+    expect(isValidAccessCode('A-104')).toBe(true);
+    expect(nextNumericAccessCode(['1001', '1004', 'A-2'])).toBe('1005');
+  });
+
+  it('muestra aviso cuando faltan 5 días o menos para vencer', () => {
+    expect(expiringWarning(6)).toBeNull();
+    expect(expiringWarning(5)).toBe('Recuerda actualizar tu membresía: vence en 5 días.');
+    expect(expiringWarning(3)).toBe('Recuerda actualizar tu membresía: vence en 3 días.');
+    expect(expiringWarning(1)).toBe('Recuerda actualizar tu membresía: vence hoy.');
+  });
+});
+
+describe('importación de Excel / CSV de clientes', () => {
+  it('detecta encabezados en español y parsea fechas en distintos formatos', async () => {
+    const csv = [
+      'No. Socio;Nombre Completo;Teléfono;Plan;Vencimiento;Estado',
+      '101;Mariana López;+525511223344;Mensual;15/12/2026;Activa',
+      '102;Carlos Pérez;5599887766;Trimestral;2027-01-10;Activa',
+      ';Sofía Ruiz;;Mensual;20 dic 2026;Congelada',
+    ].join('\n');
+
+    const rows = parseCsvBuffer(csv);
+    expect(rows).toHaveLength(4);
+    const mapping = detectColumnMapping(rows[0]);
+    expect(mapping.accessCode).toBe(0);
+    expect(mapping.name).toBe(1);
+    expect(mapping.phone).toBe(2);
+    expect(mapping.planName).toBe(3);
+    expect(mapping.endsAt).toBe(4);
+    expect(mapping.status).toBe(5);
+
+    const parsedDate = parseFlexibleDate('15/12/2026', 'America/Mexico_City', true);
+    expect(parsedDate).not.toBeNull();
+
+    const preview = await parseSpreadsheetFile(
+      Buffer.from(csv, 'utf8'),
+      'lista-clientes.csv',
+      'America/Mexico_City',
+    );
+    expect(preview.validRows).toHaveLength(3);
+    expect(preview.validRows[0]).toMatchObject({
+      accessCode: '101',
+      name: 'Mariana López',
+      planName: 'Mensual',
+      status: 'ACTIVE',
+    });
+    expect(preview.validRows[2].status).toBe('FROZEN');
+    expect(preview.validRows[2].endsAt).not.toBeNull();
   });
 });

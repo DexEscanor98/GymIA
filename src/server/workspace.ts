@@ -62,7 +62,7 @@ export async function workspace(c: Context, reportDay?: string) {
         tenantId: c.tenantId,
         ...(!staff ? { OR: [{ role: 'TRAINER' }, { userId: c.userId }] } : {}),
       },
-      include: { user: { select: { id: true, publicId: true, name: true } } },
+      include: { user: { select: { id: true, publicId: true, username: true, name: true } } },
     }),
     staff ? db.product.findMany({ where: { tenantId: c.tenantId }, orderBy: { name: 'asc' } }) : [],
     db.plan.findMany({
@@ -205,6 +205,7 @@ export async function workspace(c: Context, reportDay?: string) {
   return {
     context: c,
     currentUserPublicId: accesses.find((access) => access.userId === c.userId)?.user.publicId ?? '',
+    currentUserUsername: accesses.find((access) => access.userId === c.userId)?.user.username ?? null,
     currentUserNeedsEmailVerification:
       !currentUser.emailVerified && !currentUser.phoneNumberVerified,
     dailyTotals,
@@ -217,6 +218,9 @@ export async function workspace(c: Context, reportDay?: string) {
       ...m,
       personPublicId: m.userId
         ? (accesses.find((access) => access.userId === m.userId)?.user.publicId ?? null)
+        : null,
+      personUsername: m.userId
+        ? (accesses.find((access) => access.userId === m.userId)?.user.username ?? null)
         : null,
       ...(c.role === 'TRAINER' ? { email: null, phone: null, qrToken: '' } : {}),
       memberships: m.memberships.map((s) => ({ ...s, displayStatus: membershipState(s) })),

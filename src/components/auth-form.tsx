@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Activity } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
+
 export function AuthForm({
   register = false,
   gymOwner = false,
@@ -14,6 +15,7 @@ export function AuthForm({
     [notice, setNotice] = useState(''),
     [verificationEmail, setVerificationEmail] = useState(''),
     [busy, setBusy] = useState(false);
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -22,23 +24,36 @@ export function AuthForm({
     setVerificationEmail('');
     const data = new FormData(e.currentTarget);
     try {
-      const body = {
-        email: String(data.get('email')).trim().toLowerCase(),
-        password: String(data.get('password')),
-      };
+      const email = String(data.get('email') || '').trim().toLowerCase();
+      const password = String(data.get('password') || '');
+      let cleanedPhone = '';
+      if (register) {
+        cleanedPhone = String(data.get('phoneNumber') || '')
+          .trim()
+          .replace(/[\s()-]/g, '');
+        if (!/^\+[1-9][0-9]{7,14}$/.test(cleanedPhone)) {
+          setError(
+            'Escribe tu teléfono con signo + y código de país (ejemplo: +52 55 1234 5678).',
+          );
+          setBusy(false);
+          return;
+        }
+      }
       const result = register
         ? await authClient.signUp.email({
-            ...body,
-            name: String(data.get('name')).trim(),
-            phoneNumber: String(data.get('phoneNumber')).trim(),
+            email,
+            password,
+            name: String(data.get('name') || '').trim(),
+            phoneNumber: cleanedPhone,
             callbackURL: '/verify-account',
           } as never)
-        : await authClient.signIn.email(body);
+        : await authClient.signIn.email({ email, password });
+
       if (result.error) {
-        if (!register && result.error.status === 403) setVerificationEmail(body.email);
+        if (!register && result.error.status === 403) setVerificationEmail(email);
         setError(
           register
-            ? 'No se pudo crear la cuenta. Revisa los datos o prueba iniciar sesión.'
+            ? 'No se pudo crear la cuenta. Revisa los datos o intenta iniciar sesión.'
             : result.error.status === 403
               ? 'Confirma tu correo desde el mensaje que te enviamos y vuelve a iniciar sesión.'
               : 'Correo o contraseña incorrectos.',
@@ -46,16 +61,21 @@ export function AuthForm({
         return;
       }
       if (register) {
-        window.location.assign(`/verify-account?email=${encodeURIComponent(body.email)}`);
+        window.location.assign(
+          gymOwner
+            ? `/verify-account?email=${encodeURIComponent(email)}&next=/setup-gym`
+            : `/verify-account?email=${encodeURIComponent(email)}`,
+        );
         return;
       }
-      window.location.assign(register ? (gymOwner ? '/setup-gym' : '/personal') : '/');
+      window.location.assign('/');
     } catch {
       setError('No se pudo conectar. Intenta de nuevo.');
     } finally {
       setBusy(false);
     }
   }
+
   return (
     <main className="auth-layout">
       <section className="auth-brand">
@@ -66,20 +86,47 @@ export function AuthForm({
           gymia<span className="brand-dot">.</span>
         </Link>
         <div>
-          <span className="eyebrow">EL ESPACIO DETRÁS DE TU GIMNASIO</span>
-          <h1>
-            Más movimiento.
-            <br />
-            <em>Todo en orden.</em>
-          </h1>
-          <p>Tu equipo, tus clientes y cada detalle del día, en un mismo lugar.</p>
-          <div className="auth-lines">
-            <span>01 / Recibe</span>
-            <span>02 / Administra</span>
-            <span>03 / Crece</span>
-          </div>
+          <span className="eyebrow">
+            {gymOwner ? 'EL ESPACIO DETRÁS DE TU GIMNASIO' : 'TU APP DE ENTRENAMIENTO PERSONAL'}
+          </span>
+          {gymOwner ? (
+            <>
+              <h1>
+                Más movimiento.
+                <br />
+                <em>Todo en orden.</em>
+              </h1>
+              <p>Tu equipo, tus clientes, accesos por código y ventas en un mismo lugar.</p>
+              <div className="auth-lines">
+                <span>01 / Recibe</span>
+                <span>02 / Administra</span>
+                <span>03 / Crece</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <h1>
+                Entrena mejor.
+                <br />
+                <em>A tu ritmo.</em>
+              </h1>
+              <p>
+                Lleva tus rutinas, entrenamientos, macros y asistencias — úsala hoy aunque tu
+                gimnasio todavía no esté en Gymia.
+              </p>
+              <div className="auth-lines">
+                <span>01 / Rutinas</span>
+                <span>02 / Nutrición</span>
+                <span>03 / Progreso</span>
+              </div>
+            </>
+          )}
         </div>
-        <small>HECHO PARA EL RITMO DE TU GIMNASIO</small>
+        <small>
+          {gymOwner
+            ? 'HECHO PARA EL RITMO DE TU GIMNASIO'
+            : 'GRATIS PARA ENTRENAR · CON O SIN GIMNASIO REGISTRADO'}
+        </small>
       </section>
       <section className="auth-content">
         <div className="auth-card">
@@ -88,21 +135,27 @@ export function AuthForm({
             {register
               ? gymOwner
                 ? 'Registra tu gimnasio'
-                : 'Crea tu cuenta personal'
+                : 'Crea tu cuenta gratis'
               : 'Qué gusto verte'}
           </h2>
           <p>
             {register
               ? gymOwner
-                ? 'Paso 1 de 2. Crea tu cuenta de dueño; después darás nombre a tu gimnasio. Tendrás tu propio espacio para clientes, equipo y ventas.'
-                : 'Crea tu espacio personal para registrar rutinas, entrenamientos y alimentación. Después podrás vincular tu cuenta con tu gimnasio.'
-              : 'Inicia sesión para continuar con tu día.'}
+                ? 'Paso 1 de 2. Crea tu cuenta de dueño; después configurarás tu gimnasio y podrás importar tu lista de clientes.'
+                : 'Empieza a registrar tus rutinas, comidas y visitas al gym. Si tu gimnasio usa Gymia, podrás vincular tu cuenta cuando quieras.'
+              : 'Inicia sesión para ver tus rutinas, comidas y progreso de hoy.'}
           </p>
           <form onSubmit={submit}>
             {register && (
               <label>
                 Nombre completo
-                <input name="name" required minLength={2} autoComplete="name" />
+                <input
+                  name="name"
+                  required
+                  minLength={2}
+                  autoComplete="name"
+                  placeholder="Tu nombre"
+                />
               </label>
             )}
             {register && (
@@ -115,9 +168,10 @@ export function AuthForm({
                   inputMode="tel"
                   autoComplete="tel"
                   placeholder="+52 55 1234 5678"
-                  pattern="\+[1-9][0-9]{7,14}"
-                  title="Incluye el signo + y el código de país. Ejemplo: +525512345678"
                 />
+                <small className="muted">
+                  Incluye el + y lada de país (puedes escribir con o sin espacios).
+                </small>
               </label>
             )}
             <label>
@@ -171,41 +225,33 @@ export function AuthForm({
             </button>
           </form>
           {!register && (
-            <div className="gym-signup">
-              <h3>¿Tienes un gimnasio?</h3>
-              <p>Registra tu gimnasio y administra tu equipo, membresías y ventas.</p>
-              <Link href="/register?gym=1" className="button secondary wide">
-                Registrar mi gimnasio <ArrowRight size={18} />
-              </Link>
-            </div>
-          )}
-          {register && !gymOwner && (
-            <div className="gym-signup">
-              <h3>¿Administras un gimnasio?</h3>
-              <p>Registra tu gimnasio para gestionar clientes, equipo y ventas.</p>
-              <Link href="/register?gym=1" className="button secondary wide">
-                Registrar mi gimnasio <ArrowRight size={18} />
-              </Link>
-            </div>
-          )}
-          {register ? (
-            <p className="auth-switch">
-              ¿Ya tienes cuenta? <Link href="/login">Inicia sesión</Link>
-            </p>
-          ) : (
             <div className="personal-signup-callout">
               <div>
                 <span className="eyebrow">PARA QUIEN ENTRENA</span>
                 <h3>¿Primera vez en Gymia?</h3>
                 <p>
-                  Guarda tus rutinas, agenda y alimentación. Puedes vincular tu cuenta a tu gimnasio
-                  después.
+                  Crea tu espacio personal gratis: rutinas, cronómetro, macros y visitas al gym,
+                  aunque tu gimnasio no esté registrado.
                 </p>
               </div>
               <Link href="/register" className="button primary wide">
                 Crear cuenta personal <ArrowRight size={18} />
               </Link>
             </div>
+          )}
+          {!gymOwner && (
+            <div className="gym-signup">
+              <h3>¿Administras un gimnasio?</h3>
+              <p>Registra tu gimnasio para gestionar clientes, accesos por teclado y ventas.</p>
+              <Link href="/register?gym=1" className="button secondary wide">
+                Registrar mi gimnasio <ArrowRight size={18} />
+              </Link>
+            </div>
+          )}
+          {register && (
+            <p className="auth-switch">
+              ¿Ya tienes cuenta? <Link href="/login">Inicia sesión</Link>
+            </p>
           )}
         </div>
       </section>

@@ -52,6 +52,7 @@ enum AppointmentStatus {
 model User {
   id String @id
   publicId String @unique
+  username String? @unique
   name String
   email String @unique
   emailVerified Boolean @default(false)
@@ -218,11 +219,13 @@ model Member {
   trainerId String?
   preference String @default("ANY")
   qrToken String @unique @default(uuid())
+  accessCode String?
   createdAt DateTime @default(now())
   tenant Tenant @relation(fields:[tenantId],references:[id])
   memberships Membership[]
   appointments Appointment[]
   @@unique([tenantId,userId])
+  @@unique([tenantId,accessCode])
   @@index([tenantId,name])
 }
 model Plan {
@@ -466,12 +469,18 @@ model AthleteProfile {
   proteinGrams Int @default(120)
   carbsGrams Int @default(220)
   fatGrams Int @default(65)
+  waterGoalMl Int @default(2500)
+  customGymName String @default("")
+  customGymRenewalDate DateTime?
+  customGymPassCode String @default("")
   personalPlan AthletePlan @default(FREE)
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)
   notes AthleteNote[]
   routines AthleteRoutine[]
   workouts AthleteWorkout[]
   meals AthleteMeal[]
+  checkins AthleteCheckin[]
+  weightLogs AthleteWeightLog[]
   coachMessages CoachMessage[]
   nutritionistRequests NutritionistRequest[]
   subscriptions AthleteSubscription[]
@@ -495,10 +504,30 @@ model AthleteRoutine {
   profileId String
   title String
   details String
+  exercises Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   profile AthleteProfile @relation(fields:[profileId], references:[id], onDelete:Cascade)
   @@index([profileId, createdAt])
+}
+
+model AthleteCheckin {
+  id String @id @default(cuid())
+  profileId String
+  gymName String
+  note String?
+  checkedAt DateTime @default(now())
+  profile AthleteProfile @relation(fields:[profileId], references:[id], onDelete:Cascade)
+  @@index([profileId, checkedAt])
+}
+
+model AthleteWeightLog {
+  id String @id @default(cuid())
+  profileId String
+  weightKg Float
+  loggedAt DateTime @default(now())
+  profile AthleteProfile @relation(fields:[profileId], references:[id], onDelete:Cascade)
+  @@index([profileId, loggedAt])
 }
 
 model AthleteWorkout {

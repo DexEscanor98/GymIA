@@ -1,10 +1,52 @@
 import { z } from 'zod';
-import { allow, ensure, freezeRemaining, membershipAllows } from '@/lib/domain';
-import { transaction, audit, memberFor } from './common';
+import { formatInTimeZone } from 'date-fns-tz';
+import { es } from 'date-fns/locale/es';
+import { allow, ensure, freezeRemaining, membershipAllows, membershipState } from '@/lib/domain';
+import {
+  expiringWarning,
+  isValidAccessCode,
+  isValidUsername,
+  membershipDaysLeft,
+  nextNumericAccessCode,
+  normalizeAccessCode,
+  normalizeUsername,
+} from '@/lib/access-codes';
+import { transaction, audit, memberFor, type Tx } from './common';
 import type { Context } from './context';
 import { provisionUser } from './accounts';
 import { effectivePlan, planInfo } from '@/lib/saas-plans';
 import { db } from '@/lib/db';
+
+async function findMemberByIdentifier(tx: Tx, tenantId: string, rawToken: string) {
+  const trimmed = rawToken.trim();
+  if (!trimmed) return null;
+  const code = normalizeAccessCode(trimmed);
+  const direct = await tx.member.findFirst({
+    where: {
+      tenantId,
+      OR: [
+        { accessCode: code },
+        { qrToken: trimmed },
+        { id: trimmed },
+      ],
+    },
+    include: { memberships: { orderBy: { endsAt: 'desc' } } },
+  });
+  if (direct) return direct;
+
+  const normalizedHandle = normalizeUsername(trimmed);
+  const matchedUser = await tx.user.findFirst({
+    where: {
+      OR: [{ publicId: trimmed.toUpperCase() }, { username: normalizedHandle }],
+    },
+    select: { id: true },
+  });
+  if (!matchedUser) return null;
+  return tx.member.findFirst({
+    where: { tenantId, userId: matchedUser.id },
+    include: { memberships: { orderBy: { endsAt: 'desc' } } },
+  });
+}
 export async function members(c: Context, action: string, input: unknown) {
   if (action === 'member.save') {
     allow(c.role, ['OWNER', 'RECEPTION']);
@@ -15,8 +57,16 @@ export async function members(c: Context, action: string, input: unknown) {
         email: z.union([z.email(), z.literal('')]),
         phone: z.string().trim().max(25),
         preference: z.enum(['ANY', 'WOMAN', 'MAN']),
+        accessCode: z.string().trim().max(24).optional(),
       })
       .parse(input);
+    const cleanAccessCode = d.accessCode ? normalizeAccessCode(d.accessCode) : '';
+    if (cleanAccessCode) {
+      ensure(
+        isValidAccessCode(cleanAccessCode),
+        'El código corto solo puede usar letras, números, guion o guion bajo (máx. 24).',
+      );
+    }
     if (!d.id) {
       const tenant = await db.tenant.findUniqueOrThrow({ where: { id: c.tenantId } });
       const memberLimit = planInfo(
@@ -63,8 +113,37 @@ export async function members(c: Context, action: string, input: unknown) {
           update: { active: true },
         });
       }
-      const { id, ...fields } = d;
-      const data = { ...fields, email: d.email || null, phone: d.phone || null, userId };
+      let accessCodeToSave: string | undefined;
+      if (cleanAccessCode) {
+        const collision = await tx.member.findFirst({
+          where: {
+            tenantId: c.tenantId,
+            accessCode: cleanAccessCode,
+            ...(d.id ? { id: { not: d.id } } : {}),
+          },
+          select: { name: true },
+        });
+        ensure(
+          !collision,
+          `El código corto "${cleanAccessCode}" ya está asignado a ${collision?.name}.`,
+          409,
+        );
+        accessCodeToSave = cleanAccessCode;
+      } else if (!d.id) {
+        const existingCodes = await tx.member.findMany({
+          where: { tenantId: c.tenantId, accessCode: { not: null } },
+          select: { accessCode: true },
+        });
+        accessCodeToSave = nextNumericAccessCode(existingCodes.map((e) => e.accessCode));
+      }
+      const { id, accessCode: _ignoredAccessCode, ...fields } = d;
+      const data = {
+        ...fields,
+        email: d.email || null,
+        phone: d.phone || null,
+        userId,
+        ...(accessCodeToSave ? { accessCode: accessCodeToSave } : {}),
+      };
       const result = id
         ? await tx.member.update({ where: { id }, data: { ...data, userId: undefined } })
         : await tx.member.create({ data: { ...data, tenantId: c.tenantId } });
@@ -84,17 +163,22 @@ export async function members(c: Context, action: string, input: unknown) {
       const d = z
         .object({
           id: z.string().optional(),
-          publicId: z
-            .string()
-            .trim()
-            .regex(/^(?:PER|GYM)-[A-F0-9]{20}$/),
+          publicId: z.string().trim().min(3).max(40),
         })
         .parse(input);
       if (d.id) await memberFor(tx, c, d.id);
-      const user = await tx.user.findUnique({ where: { publicId: d.publicId } });
+      const isPublicId = /^(?:PER|GYM)-[A-F0-9]{20}$/i.test(d.publicId);
+      const handle = normalizeUsername(d.publicId);
+      ensure(
+        isPublicId || isValidUsername(handle),
+        'Ingresa un ID Gymia (PER-...) o un @usuario válido (3 a 24 caracteres).',
+      );
+      const user = isPublicId
+        ? await tx.user.findUnique({ where: { publicId: d.publicId.toUpperCase() } })
+        : await tx.user.findUnique({ where: { username: handle } });
       ensure(
         user,
-        'No encontramos una cuenta Gymia con ese ID. Verifica el código con la persona.',
+        'No encontramos una cuenta Gymia con ese ID o @usuario. Verifica el dato con la persona.',
         404,
       );
       ensure(
@@ -136,6 +220,11 @@ export async function members(c: Context, action: string, input: unknown) {
         create: { tenantId: c.tenantId, userId: user.id, role: 'CLIENT' },
         update: { active: true },
       });
+      const existingCodes = await tx.member.findMany({
+        where: { tenantId: c.tenantId, accessCode: { not: null } },
+        select: { accessCode: true },
+      });
+      const autoCode = nextNumericAccessCode(existingCodes.map((e) => e.accessCode));
       const result = d.id
         ? await tx.member.update({
             where: { id: d.id },
@@ -148,6 +237,7 @@ export async function members(c: Context, action: string, input: unknown) {
               name: user.name,
               email: user.email,
               phone: null,
+              accessCode: autoCode,
             },
           });
       await audit(tx, c, action, result.id, { userId: user.id, publicId: user.publicId });
@@ -283,6 +373,168 @@ export async function members(c: Context, action: string, input: unknown) {
       await audit(tx, c, action, d.id, { reason: d.reason });
       return { ok: true };
     }
+    if (action === 'visit.kiosk') {
+      allow(c.role, ['OWNER', 'RECEPTION']);
+      const d = z
+        .object({
+          code: z.string().trim().min(1).max(200),
+          branchId: z.string(),
+          mode: z.enum(['AUTO', 'ENTER', 'EXIT']).optional().default('AUTO'),
+        })
+        .parse(input);
+      ensure(
+        await tx.branch.findFirst({ where: { id: d.branchId, tenantId: c.tenantId } }),
+        'Sucursal inválida.',
+      );
+      const member = await findMemberByIdentifier(tx, c.tenantId, d.code);
+      if (!member) {
+        return {
+          ok: false,
+          outcome: 'NOT_FOUND',
+          title: 'ID o usuario no encontrado',
+          message: 'Verifica tu número de ID corto o tu @usuario en recepción.',
+        };
+      }
+      const now = new Date();
+      const firstName = member.name.split(' ')[0] || member.name;
+      const openVisit = await tx.visit.findFirst({
+        where: { tenantId: c.tenantId, memberId: member.id, exitedAt: null },
+      });
+
+      const shouldExit = d.mode === 'EXIT' || (d.mode === 'AUTO' && Boolean(openVisit));
+      if (shouldExit) {
+        if (!openVisit) {
+          return {
+            ok: false,
+            outcome: 'NO_OPEN_VISIT',
+            direction: 'EXIT',
+            memberName: member.name,
+            accessCode: member.accessCode,
+            title: 'Sin entrada abierta',
+            message: `${firstName}, no hay una entrada activa para registrar tu salida.`,
+          };
+        }
+        if (openVisit.branchId !== d.branchId) {
+          return {
+            ok: false,
+            outcome: 'WRONG_BRANCH',
+            direction: 'EXIT',
+            memberName: member.name,
+            accessCode: member.accessCode,
+            title: 'Entrada en otra sucursal',
+            message: 'Tu entrada abierta corresponde a otra sucursal.',
+          };
+        }
+        await tx.visit.update({ where: { id: openVisit.id }, data: { exitedAt: now } });
+        await audit(tx, c, 'visit.exit', openVisit.id, { memberId: member.id, kiosk: true });
+        const durationMinutes = Math.max(
+          1,
+          Math.round((now.getTime() - openVisit.enteredAt.getTime()) / 60_000),
+        );
+        return {
+          ok: true,
+          outcome: 'EXIT_OK',
+          direction: 'EXIT',
+          memberName: member.name,
+          accessCode: member.accessCode,
+          durationMinutes,
+          title: `¡Hasta pronto, ${firstName}!`,
+          message: `Salida registrada (${durationMinutes} min entrenando).`,
+        };
+      }
+
+      if (openVisit) {
+        return {
+          ok: false,
+          outcome: 'ALREADY_INSIDE',
+          direction: 'ENTER',
+          memberName: member.name,
+          accessCode: member.accessCode,
+          title: 'Ya estás dentro',
+          message: `${firstName}, ya tienes una entrada abierta. Registra tu salida al terminar.`,
+        };
+      }
+
+      const allowing = member.memberships
+        .filter((m) => membershipAllows(m, d.branchId, now))
+        .sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime());
+
+      if (allowing.length > 0) {
+        const activeMembership = allowing[0];
+        const visit = await tx.visit.create({
+          data: {
+            tenantId: c.tenantId,
+            memberId: member.id,
+            branchId: d.branchId,
+            actorId: c.userId,
+          },
+        });
+        await audit(tx, c, 'visit.enter', visit.id, { memberId: member.id, kiosk: true });
+        const daysLeft = membershipDaysLeft(activeMembership.endsAt, now);
+        const warning = expiringWarning(daysLeft);
+        const endsFormatted = formatInTimeZone(
+          activeMembership.endsAt,
+          c.timezone,
+          'dd MMM yyyy',
+          { locale: es },
+        );
+        return {
+          ok: true,
+          outcome: warning ? 'ENTER_WARNING' : 'ENTER_OK',
+          direction: 'ENTER',
+          memberName: member.name,
+          accessCode: member.accessCode,
+          planName: activeMembership.planName,
+          endsAt: activeMembership.endsAt.toISOString(),
+          endsFormatted,
+          daysLeft,
+          expiringSoon: Boolean(warning),
+          warning,
+          title: `¡Bienvenido/a, ${firstName}!`,
+          message: warning
+            ? `Entrada registrada · ${warning}`
+            : `Entrada registrada · Vigente hasta ${endsFormatted}.`,
+        };
+      }
+
+      const latest = member.memberships[0];
+      let reason = 'No tienes una membresía activa. Pasa a recepción para activarla.';
+      let membershipStatus = 'Sin membresía';
+      if (latest) {
+        membershipStatus = membershipState(latest, now);
+        const endsFormatted = formatInTimeZone(latest.endsAt, c.timezone, 'dd MMM yyyy', {
+          locale: es,
+        });
+        const startsFormatted = formatInTimeZone(latest.startsAt, c.timezone, 'dd MMM yyyy', {
+          locale: es,
+        });
+        if (membershipStatus === 'Vencida') {
+          reason = `Tu membresía venció el ${endsFormatted}. Pasa a recepción para renovarla.`;
+        } else if (membershipStatus === 'Congelada') {
+          reason = 'Tu membresía está congelada. Pasa a recepción para reactivarla.';
+        } else if (membershipStatus === 'Pago pendiente') {
+          reason = 'Tu membresía tiene un pago pendiente. Pasa a recepción.';
+        } else if (membershipStatus === 'Por iniciar') {
+          reason = `Tu membresía inicia el ${startsFormatted}.`;
+        } else if (membershipStatus === 'Cancelada') {
+          reason = 'Tu membresía fue cancelada. Pasa a recepción para renovar.';
+        } else if (!latest.allBranches && !latest.branchIds.includes(d.branchId)) {
+          reason = 'Tu membresía no incluye acceso a esta sucursal.';
+        }
+      }
+      return {
+        ok: false,
+        outcome: 'DENIED',
+        direction: 'ENTER',
+        memberName: member.name,
+        accessCode: member.accessCode,
+        planName: latest?.planName ?? null,
+        endsAt: latest?.endsAt.toISOString() ?? null,
+        membershipStatus,
+        title: `Acceso denegado`,
+        message: reason,
+      };
+    }
     if (action === 'visit.enter' || action === 'visit.exit') {
       allow(c.role, ['OWNER', 'RECEPTION']);
       const d = z.object({ token: z.string().min(1).max(200), branchId: z.string() }).parse(input);
@@ -290,18 +542,18 @@ export async function members(c: Context, action: string, input: unknown) {
         await tx.branch.findFirst({ where: { id: d.branchId, tenantId: c.tenantId } }),
         'Sucursal inválida.',
       );
-      const member = await tx.member.findFirst({
-        where: { tenantId: c.tenantId, OR: [{ qrToken: d.token }, { id: d.token }] },
-        include: { memberships: true },
-      });
-      ensure(member, 'QR o cliente no encontrado en este gimnasio.', 404);
+      const member = await findMemberByIdentifier(tx, c.tenantId, d.token);
+      ensure(member, 'QR, código o cliente no encontrado en este gimnasio.', 404);
       const visit = await tx.visit.findFirst({
         where: { tenantId: c.tenantId, memberId: member.id, exitedAt: null },
       });
       if (action === 'visit.enter') {
         ensure(!visit, 'El cliente ya tiene una entrada abierta. Registra su salida primero.');
+        const allowing = member.memberships
+          .filter((m) => membershipAllows(m, d.branchId))
+          .sort((a, b) => b.endsAt.getTime() - a.endsAt.getTime());
         ensure(
-          member.memberships.some((m) => membershipAllows(m, d.branchId)),
+          allowing.length > 0,
           'Acceso denegado: revisa vigencia, pago, congelación y sucursal de la membresía.',
         );
         const result = await tx.visit.create({
@@ -313,7 +565,16 @@ export async function members(c: Context, action: string, input: unknown) {
           },
         });
         await audit(tx, c, action, result.id, { memberId: member.id });
-        return { name: member.name, message: `Entrada registrada: ${member.name}` };
+        const daysLeft = membershipDaysLeft(allowing[0].endsAt);
+        const warning = expiringWarning(daysLeft);
+        return {
+          name: member.name,
+          daysLeft,
+          warning,
+          message: warning
+            ? `Entrada registrada: ${member.name}. ${warning}`
+            : `Entrada registrada: ${member.name}`,
+        };
       }
       ensure(visit, 'No hay una entrada abierta para este cliente.');
       ensure(visit.branchId === d.branchId, 'La entrada pertenece a otra sucursal.');
