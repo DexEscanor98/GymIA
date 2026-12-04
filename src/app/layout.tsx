@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   icons: { icon: '/icon.svg', apple: '/icon-192.png' },
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Gymia' },
 };
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#f1f4f9' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#eef2f7' };
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es">

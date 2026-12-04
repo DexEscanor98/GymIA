@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
+  Building2,
   CalendarDays,
   Check,
   ChevronDown,
@@ -14,14 +15,15 @@ import {
   CreditCard,
   Dumbbell,
   FileSpreadsheet,
+  Home,
   Keyboard,
   LayoutDashboard,
   LogOut,
   MailCheck,
-  Menu,
   Package,
   Plus,
   QrCode,
+  RefreshCw,
   Search,
   Settings2,
   ShieldCheck,
@@ -140,7 +142,6 @@ export function Dashboard({
     [branch, setBranch] = useState(''),
     [reportDay, setReportDay] = useState(''),
     [search, setSearch] = useState(''),
-    [menu, setMenu] = useState(false),
     [busy, setBusy] = useState(false),
     [camera, setCamera] = useState(false),
     [scanDirection, setScanDirection] = useState<'enter' | 'exit'>('enter'),
@@ -633,11 +634,99 @@ export function Dashboard({
     client = role === 'CLIENT',
     trainer = role === 'TRAINER',
     tenantPlan = saasPlans[saasPlanKey(w.tenant.saasPlan)];
-  const nav = navigation.filter(([id]) =>
-    staff
-      ? owner || !['settings', 'team'].includes(id)
-      : ['overview', 'training', 'schedule', ...(trainer ? ['members', 'team'] : [])].includes(id),
-  );
+
+  type SpaceId = 'home' | 'access' | 'clients' | 'commerce' | 'business';
+  type SpaceDef = {
+    id: SpaceId;
+    label: string;
+    icon: typeof Home;
+    defaultPage: Page;
+    subPages: { id: Page; label: string; badge?: number }[];
+  };
+
+  const spaces: SpaceDef[] = [
+    {
+      id: 'home',
+      label: 'Hoy',
+      icon: Home,
+      defaultPage: 'overview',
+      subPages: [],
+    },
+    ...(staff
+      ? [
+          {
+            id: 'access' as const,
+            label: 'Accesos',
+            icon: QrCode,
+            defaultPage: 'access' as Page,
+            subPages: [],
+          },
+        ]
+      : []),
+    {
+      id: 'clients',
+      label: client ? 'Sesiones' : 'Clientes',
+      icon: Users,
+      defaultPage: client ? 'training' : 'members',
+      subPages: client
+        ? []
+        : [
+            {
+              id: 'members',
+              label: trainer ? 'Mis aprendices' : 'Lista de clientes',
+              badge: w.freezeRequests.length || undefined,
+            },
+            { id: 'training', label: 'Entrenamiento personal' },
+          ],
+    },
+    ...(staff
+      ? [
+          {
+            id: 'commerce' as const,
+            label: 'Caja y Ventas',
+            icon: Wallet,
+            defaultPage: 'sales' as Page,
+            subPages: [
+              { id: 'sales' as Page, label: 'Ventas' },
+              { id: 'cash' as Page, label: 'Caja y turnos' },
+              { id: 'products' as Page, label: 'Productos' },
+              { id: 'plans' as Page, label: 'Membresías' },
+            ],
+          },
+        ]
+      : []),
+    {
+      id: 'business',
+      label: owner ? 'Mi Gym' : 'Horarios',
+      icon: Building2,
+      defaultPage: owner ? 'settings' : trainer ? 'team' : 'schedule',
+      subPages: owner
+        ? [
+            { id: 'settings', label: 'General y plan' },
+            { id: 'team', label: 'Equipo y asistencia' },
+            { id: 'schedule', label: 'Horarios' },
+          ]
+        : trainer
+          ? [
+              { id: 'team', label: 'Mi jornada' },
+              { id: 'schedule', label: 'Horarios' },
+            ]
+          : [],
+    },
+  ];
+
+  const activeSpaceId: SpaceId =
+    page === 'overview'
+      ? 'home'
+      : page === 'access'
+        ? 'access'
+        : page === 'members' || page === 'training'
+          ? 'clients'
+          : page === 'sales' || page === 'cash' || page === 'products' || page === 'plans'
+            ? 'commerce'
+            : 'business';
+  const activeSpace = spaces.find((s) => s.id === activeSpaceId) || spaces[0];
+
   const visible = w.members.filter((m) =>
     `${m.name} ${m.email || ''} ${m.phone || ''} ${m.accessCode || ''} ${m.personUsername || ''}`
       .toLowerCase()
@@ -669,121 +758,54 @@ export function Dashboard({
   const max = Math.max(1, ...hourly.map((h) => h.count));
   const heading: Record<Page, [string, string]> = {
     overview: [
-      client ? 'Tu próximo entrenamiento empieza aquí' : `Buen día, ${user.name.split(' ')[0]}`,
-      'Un vistazo a lo que pasa en tu gimnasio.',
+      client ? 'Tu próximo entrenamiento empieza aquí' : `Hola, ${user.name.split(' ')[0]}`,
+      'Todo tu gimnasio en un espacio abierto y fácil de operar.',
     ],
-    members: [trainer ? 'Mis aprendices' : 'Clientes', 'Personas, membresías y seguimiento.'],
-    plans: ['Membresías y paquetes', 'La oferta de tu gimnasio, a tu medida.'],
-    products: ['Productos e inventario', 'Cada venta y cada existencia, en orden.'],
-    sales: ['Ventas', 'Cobros, devoluciones e historial.'],
-    cash: ['Caja y turnos', 'El dinero de cada turno, con claridad.'],
-    access: ['Control de accesos', 'Recibe a tus clientes con su credencial QR.'],
-    training: ['Entrenamiento personal', 'Agenda, sesiones y seguimiento de tus aprendices.'],
-    team: ['Equipo y asistencia', 'El registro de la jornada de tu equipo.'],
+    members: [trainer ? 'Mis aprendices' : 'Clientes', 'Socios, códigos cortos, Excel y membresías.'],
+    plans: ['Membresías y paquetes', 'Crea y ajusta los planes de tu gimnasio.'],
+    products: ['Productos e inventario', 'Control claro de precios y existencias.'],
+    sales: ['Ventas', 'Cobros de productos, membresías y devoluciones.'],
+    cash: ['Caja y turnos', 'Abre turno, controla efectivo y cierra el día.'],
+    access: ['Control de accesos', 'Recibe socios con código corto, @usuario o QR.'],
+    training: ['Entrenamiento personal', 'Agenda, sesiones y seguimiento de aprendices.'],
+    team: ['Equipo y asistencia', 'Colaboradores activos y registro de jornada.'],
     schedule: ['Horarios del gimnasio', 'Horarios habituales, días festivos y excepciones.'],
-    settings: ['Tu gimnasio', 'Identidad, sucursales e historial de cambios.'],
+    settings: ['Mi gimnasio', 'Identidad, sucursales, plan e historial.'],
   };
   const go = (p: Page) => {
     setPage(p);
     if (p !== 'cash') setReportDay('');
     setSearch('');
-    setMenu(false);
   };
   return (
-    <div className="app" style={{ '--accent': w.tenant.color } as React.CSSProperties}>
-      <aside className={`sidebar ${menu ? 'visible' : ''}`}>
-        <a href="/" className="brand">
-          <span className="brand-symbol">
-            <Activity size={23} />
-          </span>
-          gymia<span className="brand-dot">.</span>
-        </a>
-        <div className="gym-identity">
-          {w.tenant.logoUrl ? (
-            <img src={w.tenant.logoUrl} alt="" className="gym-logo" />
-          ) : (
-            <div className="gym-logo">
-              <Dumbbell size={21} />
-            </div>
-          )}
-          <div>
-            <strong>{w.tenant.name}</strong>
-            <span>
-              Espacio de {roles[role].toLowerCase()}
-              {owner && ` · Plan ${saasPlans[saasPlanKey(w.tenant.saasPlan)].name}`}
-            </span>
-            <small className="gym-public-id">{w.tenant.publicId}</small>
-          </div>
-        </div>
-        <span className="nav-caption">TU ESPACIO</span>
-        <nav>
-          {nav.map(([id, label, Icon]) => (
+    <div className="app ios-app" style={{ '--accent': w.tenant.color } as React.CSSProperties}>
+      <header className="ios-glass-header">
+        <div className="ios-header-inner">
+          <div className="ios-header-brand">
             <button
-              key={id}
-              className={page === id ? 'nav-item active' : 'nav-item'}
-              onClick={() => go(id)}
+              type="button"
+              className="ios-gym-chip"
+              onClick={() => go('overview')}
+              title={`${w.tenant.name} · ${w.tenant.publicId}`}
             >
-              <Icon size={19} />
-              {label}
-              {id === 'members' && w.freezeRequests.length > 0 && (
-                <span className="nav-count">{w.freezeRequests.length}</span>
+              {w.tenant.logoUrl ? (
+                <img src={w.tenant.logoUrl} alt="" className="ios-gym-logo" />
+              ) : (
+                <span className="ios-gym-logo-fallback">
+                  <Dumbbell size={17} />
+                </span>
               )}
+              <span>
+                <strong>{w.tenant.name}</strong>
+                <small>
+                  {roles[role]}
+                  {owner ? ` · ${saasPlans[saasPlanKey(w.tenant.saasPlan)].name}` : ''}
+                </small>
+              </span>
             </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="sidebar-note">
-            <ShieldCheck size={18} />
-            <span>
-              Tu gimnasio.
-              <br />
-              <strong>Tu forma de trabajar.</strong>
-            </span>
-          </div>
-          <button
-            className="profile"
-            onClick={async () => {
-              await authClient.signOut();
-              window.location.assign('/login');
-            }}
-            title="Cerrar sesión"
-          >
-            <Avatar name={user.name} />
-            <span>
-              <strong>{user.name}</strong>
-              <small>{roles[role]}</small>
-            </span>
-            <LogOut size={17} />
-          </button>
-        </div>
-      </aside>
-      {menu && (
-        <button className="menu-scrim" aria-label="Cerrar menú" onClick={() => setMenu(false)} />
-      )}
-      <div className="main-shell">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button
-              className="icon-button mobile-menu"
-              onClick={() => setMenu(!menu)}
-              aria-label="Abrir menú"
-            >
-              <Menu />
-            </button>
-            <span className="breadcrumb">
-              Mi gimnasio <span>/</span>{' '}
-              <strong>{heading[page][0].startsWith('Buen') ? 'Resumen' : heading[page][0]}</strong>
-            </span>
-          </div>
-          <div className="topbar-right">
-            <Link className="text-button" href="/personal">
-              Mi espacio personal
-            </Link>
-            {(client || owner) && w.features.availability && (
-              <PushNotifications tenantId={w.tenant.id} />
-            )}
             {w.tenants.length > 1 && (
               <select
+                className="ios-pill-select"
                 aria-label="Gimnasio"
                 value={w.tenant.id}
                 onChange={(e) => {
@@ -798,29 +820,102 @@ export function Dashboard({
                 ))}
               </select>
             )}
-            <select
-              className="branch-select"
-              aria-label="Sucursal"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-            >
-              {w.branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            {w.branches.length > 1 && (
+              <select
+                className="ios-pill-select"
+                aria-label="Sucursal"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              >
+                {w.branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <nav className="ios-nav-capsule" aria-label="Navegación principal">
+            {spaces.map((sp) => {
+              const Icon = sp.icon;
+              const isActive = activeSpaceId === sp.id;
+              const badgeCount = sp.id === 'clients' ? w.freezeRequests.length : 0;
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className={`ios-nav-pill ${isActive ? 'active' : ''}`}
+                  onClick={() => go(sp.defaultPage)}
+                >
+                  <Icon size={16} />
+                  <span>{sp.label}</span>
+                  {badgeCount > 0 && <span className="ios-pill-badge">{badgeCount}</span>}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="ios-header-actions">
+            {staff && (
+              <Link className="ios-utility-pill" href="/kiosco" title="Abrir Pantalla Kiosco">
+                <Keyboard size={15} />
+                <span>Kiosco</span>
+              </Link>
+            )}
+            <Link className="ios-utility-pill" href="/personal" title="Cambiar a mi App de Atleta">
+              <Activity size={15} />
+              <span>Atleta</span>
+            </Link>
+            {(client || owner) && w.features.availability && (
+              <PushNotifications tenantId={w.tenant.id} />
+            )}
             <button
-              className="icon-button"
+              type="button"
+              className="ios-icon-glass"
               aria-label="Actualizar datos"
+              title="Actualizar datos"
               onClick={() => void load()}
             >
-              <Activity size={19} />
+              <RefreshCw size={16} />
             </button>
-            <Avatar name={user.name} />
+            <button
+              type="button"
+              className="ios-profile-pill"
+              onClick={async () => {
+                await authClient.signOut();
+                window.location.assign('/login');
+              }}
+              title="Cerrar sesión"
+            >
+              <Avatar name={user.name} />
+              <LogOut size={15} />
+            </button>
           </div>
-        </header>
-        <main className="content">
+        </div>
+      </header>
+
+      <div className="main-shell ios-open-shell">
+        <main className="content ios-open-content">
+          {activeSpace.subPages.length > 1 && (
+            <div className="ios-segmented-wrap">
+              <div className="ios-segmented-bar" role="tablist" aria-label={activeSpace.label}>
+                {activeSpace.subPages.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={page === sub.id}
+                    className={page === sub.id ? 'active' : ''}
+                    onClick={() => go(sub.id)}
+                  >
+                    <span>{sub.label}</span>
+                    {sub.badge ? <span className="ios-pill-badge">{sub.badge}</span> : null}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {owner && w.appNotifications.length > 0 && (
             <section className="app-renewal-notices" aria-label="Avisos de Gymia">
               <strong>Avisos de Gymia</strong>
@@ -999,23 +1094,72 @@ export function Dashboard({
           )}
           {page === 'overview' && (
             <>
-              <div className="status-strip">
+              <div className="status-strip ios-status-glass">
                 <span>
                   <span className={`status-dot ${currentSchedule.open ? 'on' : ''}`} />
-                  {currentSchedule.open ? 'Gimnasio abierto' : 'Gimnasio cerrado'}
+                  <strong>{currentSchedule.open ? 'Gimnasio abierto' : 'Gimnasio cerrado'}</strong>
                   <span className="muted">{currentSchedule.label}</span>
+                  {staff && (
+                    <span className={`badge ${myShift ? 'green' : 'amber'}`}>
+                      {myShift ? 'Caja abierta' : 'Caja sin abrir'}
+                    </span>
+                  )}
                 </span>
                 {!client && (
                   <button
-                    className="text-button"
+                    className="ios-utility-pill"
                     disabled={busy}
                     onClick={() => void quick('staff.clock', { direction: clocked ? 'OUT' : 'IN' })}
                   >
-                    <Clock3 size={16} />
-                    {clocked ? 'Registrar mi salida' : 'Registrar mi entrada'}
+                    <Clock3 size={15} />
+                    <span>{clocked ? 'Registrar mi salida' : 'Registrar mi entrada'}</span>
                   </button>
                 )}
               </div>
+              {staff && (
+                <section className="ios-action-deck" aria-label="Acciones rápidas">
+                  <button
+                    type="button"
+                    className="ios-action-tile primary-tint"
+                    onClick={() => op.sell('MEMBERSHIP')}
+                  >
+                    <span className="ios-tile-orb">
+                      <CreditCard size={20} />
+                    </span>
+                    <strong>Vender membresía</strong>
+                    <small>Activa o renueva en segundos</small>
+                  </button>
+                  <button
+                    type="button"
+                    className="ios-action-tile"
+                    onClick={() => op.sell('PRODUCT')}
+                  >
+                    <span className="ios-tile-orb">
+                      <Package size={20} />
+                    </span>
+                    <strong>Cobrar producto</strong>
+                    <small>Agua, proteína o accesorios</small>
+                  </button>
+                  <Link className="ios-action-tile" href="/kiosco">
+                    <span className="ios-tile-orb">
+                      <Keyboard size={20} />
+                    </span>
+                    <strong>Pantalla Kiosco</strong>
+                    <small>Entradas con ID corto y teclado</small>
+                  </Link>
+                  <button
+                    type="button"
+                    className="ios-action-tile"
+                    onClick={() => setExcelImportOpen(true)}
+                  >
+                    <span className="ios-tile-orb">
+                      <FileSpreadsheet size={20} />
+                    </span>
+                    <strong>Importar Excel</strong>
+                    <small>Carga tu lista de clientes</small>
+                  </button>
+                </section>
+              )}
               <div className="metric-grid">
                 {(staff
                   ? [
@@ -2372,11 +2516,30 @@ export function Dashboard({
               gymia. <span>Tu gimnasio, en orden.</span>
             </span>
             <span>
-              {roles[role]} · {w.tenant.name} · ID persona {w.currentUserPublicId}
+              {roles[role]} · {w.tenant.name} · ID {w.tenant.publicId}
             </span>
           </footer>
         </main>
       </div>
+
+      {/* Floating Mobile Liquid Glass Dock (iOS 27 style) */}
+      <nav className="ios-floating-dock" aria-label="Menú inferior del gimnasio">
+        {spaces.map((sp) => {
+          const Icon = sp.icon;
+          const isActive = activeSpaceId === sp.id;
+          return (
+            <button
+              key={sp.id}
+              type="button"
+              className={isActive ? 'active' : ''}
+              onClick={() => go(sp.defaultPage)}
+            >
+              <Icon size={20} />
+              <span>{sp.label}</span>
+            </button>
+          );
+        })}
+      </nav>
       {op.dialog && <OperationDialog spec={op.dialog} onClose={() => op.setDialog(null)} />}
       {toast && (
         <div className="toast" role="status">
