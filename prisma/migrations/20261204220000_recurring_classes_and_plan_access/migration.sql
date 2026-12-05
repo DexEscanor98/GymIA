@@ -13,8 +13,9 @@ ALTER TABLE "GroupClass"
   ADD COLUMN IF NOT EXISTS "accessMode" TEXT NOT NULL DEFAULT 'INCLUDED_IN_PLAN',
   ADD COLUMN IF NOT EXISTS "allowedPlanIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
 
--- Actualizar vista en español de clases grupales
-CREATE OR REPLACE VIEW vista_clases_grupales AS
+-- Actualizar vista en español de clases grupales (DROP previo requerido por PostgreSQL al cambiar orden/columnas)
+DROP VIEW IF EXISTS vista_clases_grupales;
+CREATE VIEW vista_clases_grupales AS
 SELECT
   c."id" AS id_clase,
   t."name" AS gimnasio,
