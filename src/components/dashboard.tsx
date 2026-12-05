@@ -699,14 +699,14 @@ export function Dashboard({
       id: 'business',
       label: owner ? 'Mi Gym' : 'Horarios',
       icon: Building2,
-      defaultPage: owner ? 'settings' : trainer ? 'team' : 'schedule',
+      defaultPage: owner ? 'settings' : trainer || role === 'RECEPTION' ? 'team' : 'schedule',
       subPages: owner
         ? [
             { id: 'settings', label: 'General y plan' },
             { id: 'team', label: 'Equipo y asistencia' },
             { id: 'schedule', label: 'Horarios' },
           ]
-        : trainer
+        : trainer || role === 'RECEPTION'
           ? [
               { id: 'team', label: 'Mi jornada' },
               { id: 'schedule', label: 'Horarios' },
@@ -738,6 +738,29 @@ export function Dashboard({
   const employee = (id: string) => w.accesses.find((a) => a.userId === id)?.user.name || 'Empleado';
   const trainerAccesses = w.accesses.filter((a) => a.role === 'TRAINER' && a.active);
   const myShift = w.shifts.find((s) => s.userId === w.context.userId && !s.closedAt);
+  const openShifts = w.shifts.filter((s) => !s.closedAt);
+  const employeeRole = (id: string) => {
+    const r = w.accesses.find((a) => a.userId === id)?.role;
+    return r ? roles[r] : 'Personal';
+  };
+  const guardedSell = (kind: 'PRODUCT' | 'MEMBERSHIP', memberId?: string) => {
+    if (!myShift) {
+      setToast(
+        `Primero abre tu turno de caja (${user.name} · ${roles[role]}) para poder cobrar.`,
+      );
+      op.shiftOpen();
+      return;
+    }
+    op.sell(kind, memberId);
+  };
+  const financialSeries = w.financialSeries || [];
+  const maxMoneyBar = Math.max(
+    100,
+    ...financialSeries.flatMap((d) => [d.incomeCents, d.outflowCents]),
+  );
+  const weekIncomeTotal = financialSeries.reduce((sum, d) => sum + d.incomeCents, 0);
+  const weekOutflowTotal = financialSeries.reduce((sum, d) => sum + d.outflowCents, 0);
+  const weekNetTotal = weekIncomeTotal - weekOutflowTotal;
   const clocked = w.attendance.some((a) => a.userId === w.context.userId && !a.exitedAt);
   const occupancy = w.occupancy.find((o) => o.branchId === branch)?._count._all || 0;
   const currentSchedule = openStatus(
@@ -986,7 +1009,7 @@ export function Dashboard({
             </div>
             <div className="heading-actions">
               {page === 'overview' && staff && (
-                <button className="button primary" onClick={() => op.sell('PRODUCT')}>
+                <button className="button primary" onClick={() => guardedSell('PRODUCT')}>
                   <Plus size={18} />
                   Nueva venta
                 </button>
@@ -1043,10 +1066,10 @@ export function Dashboard({
               )}
               {page === 'sales' && (
                 <>
-                  <button className="button secondary" onClick={() => op.sell('MEMBERSHIP')}>
+                  <button className="button secondary" onClick={() => guardedSell('MEMBERSHIP')}>
                     Vender membresía
                   </button>
-                  <button className="button primary" onClick={() => op.sell('PRODUCT')}>
+                  <button className="button primary" onClick={() => guardedSell('PRODUCT')}>
                     <Plus size={18} />
                     Nueva venta
                   </button>
@@ -1100,9 +1123,16 @@ export function Dashboard({
                   <strong>{currentSchedule.open ? 'Gimnasio abierto' : 'Gimnasio cerrado'}</strong>
                   <span className="muted">{currentSchedule.label}</span>
                   {staff && (
-                    <span className={`badge ${myShift ? 'green' : 'amber'}`}>
-                      {myShift ? 'Caja abierta' : 'Caja sin abrir'}
-                    </span>
+                    <button
+                      type="button"
+                      className={`badge ${myShift ? 'green' : 'amber'}`}
+                      style={{ border: 0, cursor: 'pointer' }}
+                      onClick={() => (myShift ? go('cash') : op.shiftOpen())}
+                    >
+                      {myShift
+                        ? `Tu caja abierta (${user.name.split(' ')[0]})`
+                        : 'Abrir mi caja para cobrar'}
+                    </button>
                   )}
                 </span>
                 {!client && (
@@ -1121,43 +1151,121 @@ export function Dashboard({
                   <button
                     type="button"
                     className="ios-action-tile primary-tint"
-                    onClick={() => op.sell('MEMBERSHIP')}
+                    onClick={() => guardedSell('MEMBERSHIP')}
                   >
                     <span className="ios-tile-orb">
                       <CreditCard size={20} />
                     </span>
                     <strong>Vender membresía</strong>
-                    <small>Activa o renueva en segundos</small>
+                    <small>
+                      {myShift ? 'Activa o renueva en segundos' : 'Requiere abrir tu caja'}
+                    </small>
                   </button>
                   <button
                     type="button"
                     className="ios-action-tile"
-                    onClick={() => op.sell('PRODUCT')}
+                    onClick={() => guardedSell('PRODUCT')}
                   >
                     <span className="ios-tile-orb">
                       <Package size={20} />
                     </span>
                     <strong>Cobrar producto</strong>
-                    <small>Agua, proteína o accesorios</small>
+                    <small>
+                      {myShift ? 'Agua, proteína o accesorios' : 'Requiere abrir tu caja'}
+                    </small>
                   </button>
                   <Link className="ios-action-tile" href="/kiosco">
                     <span className="ios-tile-orb">
                       <Keyboard size={20} />
                     </span>
                     <strong>Pantalla Kiosco</strong>
-                    <small>Entradas con ID corto y teclado</small>
+                    <small>Entradas con bloqueo PIN y QR</small>
                   </Link>
                   <button
                     type="button"
                     className="ios-action-tile"
-                    onClick={() => setExcelImportOpen(true)}
+                    onClick={() => (myShift ? go('cash') : op.shiftOpen())}
                   >
                     <span className="ios-tile-orb">
-                      <FileSpreadsheet size={20} />
+                      <Wallet size={20} />
                     </span>
-                    <strong>Importar Excel</strong>
-                    <small>Carga tu lista de clientes</small>
+                    <strong>{myShift ? 'Ver mi caja' : 'Abrir mi caja'}</strong>
+                    <small>
+                      {myShift
+                        ? `Abierta por ${user.name.split(' ')[0]} (${roles[role]})`
+                        : `Abrir como ${roles[role]}`}
+                    </small>
                   </button>
+                </section>
+              )}
+
+              {/* Clear Financial Movement Chart (Entradas y Salidas de dinero · 7 días) */}
+              {staff && financialSeries.length > 0 && (
+                <section className="panel ios-money-panel" aria-label="Movimientos de dinero">
+                  <div className="panel-heading">
+                    <div>
+                      <span className="eyebrow">ENTRADAS Y SALIDAS DE DINERO</span>
+                      <h2>Movimientos de los últimos 7 días</h2>
+                      <p>
+                        Verde = ventas cobradas · Rojo = devoluciones y retiros de caja.
+                      </p>
+                    </div>
+                    <div className="ios-money-kpis">
+                      <div className="ios-money-kpi in">
+                        <small>Entradas (7d)</small>
+                        <strong>{money(weekIncomeTotal)}</strong>
+                      </div>
+                      <div className="ios-money-kpi out">
+                        <small>Salidas (7d)</small>
+                        <strong>{money(weekOutflowTotal)}</strong>
+                      </div>
+                      <div className="ios-money-kpi net">
+                        <small>Balance neto</small>
+                        <strong>{money(weekNetTotal)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="ios-money-chart">
+                    {financialSeries.map((item) => {
+                      const inPct =
+                        item.incomeCents > 0
+                          ? Math.max(8, Math.round((item.incomeCents / maxMoneyBar) * 100))
+                          : 3;
+                      const outPct =
+                        item.outflowCents > 0
+                          ? Math.max(8, Math.round((item.outflowCents / maxMoneyBar) * 100))
+                          : 3;
+                      return (
+                        <div key={item.day} className="ios-money-col">
+                          <span className="ios-money-val">
+                            {item.incomeCents > 0 ? money(item.incomeCents) : ''}
+                          </span>
+                          <div className="ios-money-bars">
+                            <div
+                              className="ios-money-bar in"
+                              style={{ height: `${inPct}%` }}
+                              title={`${item.label} · Entradas: ${money(item.incomeCents)}`}
+                            />
+                            <div
+                              className="ios-money-bar out"
+                              style={{ height: `${outPct}%` }}
+                              title={`${item.label} · Salidas: ${money(item.outflowCents)}`}
+                            />
+                          </div>
+                          <small>{item.label}</small>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="chart-footer">
+                    <span className="ios-legend-row">
+                      <i className="dot-in" /> Entradas (ventas)
+                      <i className="dot-out" /> Salidas (retiros y devoluciones)
+                    </span>
+                    <button type="button" className="text-button" onClick={() => go('sales')}>
+                      Ver detalle de ventas <ArrowRight size={15} />
+                    </button>
+                  </div>
                 </section>
               )}
               <div className="metric-grid">
@@ -1349,7 +1457,7 @@ export function Dashboard({
                         </span>
                         <ArrowRight size={18} />
                       </button>
-                      <button onClick={() => op.sell('MEMBERSHIP')}>
+                      <button onClick={() => guardedSell('MEMBERSHIP')}>
                         <span>
                           <CreditCard size={21} />
                           Vender membresía
@@ -1571,7 +1679,7 @@ export function Dashboard({
                                         Vincular por ID Gymia
                                       </button>
                                     )}
-                                    <button onClick={() => op.sell('MEMBERSHIP', m.id)}>
+                                    <button onClick={() => guardedSell('MEMBERSHIP', m.id)}>
                                       Vender / renovar membresía
                                     </button>
                                     <button onClick={() => op.assign(m)}>Asignar entrenador</button>
@@ -1746,12 +1854,14 @@ export function Dashboard({
             <>
               <div className="cash-banner">
                 <div>
-                  <span className="eyebrow">MI TURNO</span>
-                  <h2>{myShift ? 'Tu caja está abierta' : 'Empieza un nuevo turno'}</h2>
+                  <span className="eyebrow">
+                    SESIÓN ACTIVA · {user.name.toUpperCase()} ({roles[role].toUpperCase()})
+                  </span>
+                  <h2>{myShift ? 'Tu caja está abierta' : 'Abre tu turno para poder vender'}</h2>
                   <p>
                     {myShift
-                      ? `Abierto a las ${date(myShift.openedAt, 'HH:mm')} · ${employee(myShift.userId)}`
-                      : 'Registra el fondo inicial antes de realizar ventas.'}
+                      ? `Abierto por ${employee(myShift.userId)} (${employeeRole(myShift.userId)}) a las ${date(myShift.openedAt, 'HH:mm')}. Todas las ventas que registres quedarán en este turno.`
+                      : `Cada empleado o dueño abre y cierra su propia caja con su sesión. No se pueden registrar ventas hasta abrir tu turno.`}
                   </p>
                 </div>
                 <div className="inline-actions">
@@ -1761,17 +1871,28 @@ export function Dashboard({
                         Retirar efectivo
                       </button>
                       <button className="button primary" onClick={op.shiftClose}>
-                        Cerrar turno
+                        Cerrar mi turno
                       </button>
                     </>
                   ) : (
                     <button className="button primary" onClick={op.shiftOpen}>
                       <Plus size={18} />
-                      Abrir turno
+                      Abrir mi turno ({roles[role]})
                     </button>
                   )}
                 </div>
               </div>
+              {openShifts.length > 0 && (
+                <div className="ios-open-shifts-strip">
+                  <strong>Cajas abiertas en este momento:</strong>
+                  {openShifts.map((s) => (
+                    <span key={s.id} className="badge green">
+                      {employee(s.userId)} ({employeeRole(s.userId)}) · desde{' '}
+                      {date(s.openedAt, 'HH:mm')}
+                    </span>
+                  ))}
+                </div>
+              )}
               {myShift && (
                 <div className="metric-grid three">
                   {[
@@ -1866,8 +1987,11 @@ export function Dashboard({
               <section className="panel access-panel">
                 <div>
                   <span className="eyebrow">RECEPCIÓN ÁGIL</span>
-                  <h2>Un QR. Todo listo.</h2>
-                  <p>Escanea la credencial del cliente o búscalo en la lista.</p>
+                  <h2>QR, código corto o @usuario.</h2>
+                  <p>
+                    Escanea la credencial QR del socio o usa la pantalla Kiosco con bloqueo PIN para
+                    que los socios registren su propia entrada.
+                  </p>
                   <div className="segmented">
                     <button
                       className={scanDirection === 'enter' ? 'selected' : ''}
@@ -1884,14 +2008,21 @@ export function Dashboard({
                       Salida
                     </button>
                   </div>
-                  <button className="button primary" onClick={() => setCamera(!camera)}>
-                    <QrCode size={18} />
-                    {camera ? 'Cerrar cámara' : 'Abrir cámara'}
-                  </button>
+                  <div className="inline-actions">
+                    <button className="button primary" onClick={() => setCamera(!camera)}>
+                      <QrCode size={18} />
+                      {camera ? 'Cerrar cámara' : 'Abrir cámara QR'}
+                    </button>
+                    <Link className="button secondary" href="/kiosco">
+                      <Keyboard size={18} />
+                      Abrir Kiosco (PIN)
+                    </Link>
+                  </div>
                 </div>
                 <div className="manual-access">
                   <form
                     className="kiosk-inline-form"
+                    style={{ borderBottom: 0, marginBottom: 0, paddingBottom: 0 }}
                     onSubmit={async (e) => {
                       e.preventDefault();
                       if (!quickCode.trim()) return;
@@ -1909,11 +2040,11 @@ export function Dashboard({
                     }}
                   >
                     <label>
-                      Registro rápido por código corto o @usuario (Enter)
+                      Registro rápido por @usuario o código corto (Enter)
                       <input
                         value={quickCode}
                         onChange={(e) => setQuickCode(e.target.value)}
-                        placeholder="Ej. 1001 o @mariana"
+                        placeholder="Ej. @mariana o 1001"
                       />
                     </label>
                     <button className="button primary" disabled={busy || !quickCode.trim()}>
@@ -1935,36 +2066,9 @@ export function Dashboard({
                       <span>{quickKioskResult.message}</span>
                     </div>
                   )}
-                  <label>
-                    Registro manual por lista
-                    <select id="manual-member">
-                      <option value="">Seleccionar cliente</option>
-                      {w.members.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.accessCode ? `[${m.accessCode}] ` : ''}
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="button secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      const value = (document.getElementById('manual-member') as HTMLSelectElement)
-                        .value;
-                      if (value) void scan(value);
-                    }}
-                  >
-                    Registrar {scanDirection === 'enter' ? 'entrada' : 'salida'}
-                  </button>
                   <small>
-                    La salida se permite aunque la membresía haya vencido. Para recepción con
-                    teclado dedicado usa{' '}
-                    <Link href="/kiosco" style={{ textDecoration: 'underline' }}>
-                      Pantalla Kiosco
-                    </Link>
-                    .
+                    Detecta entrada y salida automáticamente. La salida siempre se permite aunque la
+                    membresía haya vencido.
                   </small>
                 </div>
               </section>

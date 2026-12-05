@@ -1,5 +1,7 @@
+import { formatInTimeZone } from 'date-fns-tz';
+import { es } from 'date-fns/locale/es';
 import { db } from '@/lib/db';
-import { cashTotals, dayBounds, localDay, membershipState } from '@/lib/domain';
+import { cashTotals, DAY_MS, dayBounds, localDay, membershipState } from '@/lib/domain';
 import type { Context } from './context';
 import { effectivePlan, planInfo } from '@/lib/saas-plans';
 export async function workspace(c: Context, reportDay?: string) {
@@ -173,7 +175,7 @@ export async function workspace(c: Context, reportDay?: string) {
         })
       : [],
   ]);
-  const [daySales, dayRefunds] = staff
+  const [daySales, dayRefunds, weekSales, weekRefunds, weekMovements] = staff
     ? await Promise.all([
         db.sale.findMany({
           where: {
@@ -189,8 +191,54 @@ export async function workspace(c: Context, reportDay?: string) {
           where: { tenantId: c.tenantId, cancelledAt: { gte: start, lte: end } },
           select: { totalCents: true, refundMethod: true },
         }),
+        db.sale.findMany({
+          where: {
+            tenantId: c.tenantId,
+            createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+          },
+          select: { totalCents: true, createdAt: true, offlineRecordedAt: true },
+        }),
+        db.sale.findMany({
+          where: {
+            tenantId: c.tenantId,
+            cancelledAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+          },
+          select: { totalCents: true, cancelledAt: true },
+        }),
+        db.cashMovement.findMany({
+          where: {
+            tenantId: c.tenantId,
+            createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+          },
+          select: { amountCents: true, createdAt: true },
+        }),
       ])
-    : [[], []];
+    : [[], [], [], [], []];
+
+  const financialSeries = staff
+    ? Array.from({ length: 7 }, (_, idx) => {
+        const refDate = new Date(Date.now() - (6 - idx) * DAY_MS);
+        const dayStr = localDay(refDate, c.timezone);
+        const label = formatInTimeZone(refDate, c.timezone, 'EEE dd', { locale: es });
+        const incomeCents = weekSales
+          .filter((s) => localDay(s.offlineRecordedAt ?? s.createdAt, c.timezone) === dayStr)
+          .reduce((sum, s) => sum + s.totalCents, 0);
+        const refundCents = weekRefunds
+          .filter((r) => r.cancelledAt && localDay(r.cancelledAt, c.timezone) === dayStr)
+          .reduce((sum, r) => sum + r.totalCents, 0);
+        const withdrawalCents = weekMovements
+          .filter((m) => m.amountCents < 0 && localDay(m.createdAt, c.timezone) === dayStr)
+          .reduce((sum, m) => sum + Math.abs(m.amountCents), 0);
+        const outflowCents = refundCents + withdrawalCents;
+        return {
+          day: dayStr,
+          label,
+          incomeCents,
+          outflowCents,
+          netCents: incomeCents - outflowCents,
+        };
+      })
+    : [];
   const dailyTotals = cashTotals({
     openingCents: 0,
     sales: daySales,
@@ -209,6 +257,7 @@ export async function workspace(c: Context, reportDay?: string) {
     currentUserNeedsEmailVerification:
       !currentUser.emailVerified && !currentUser.phoneNumberVerified,
     dailyTotals,
+    financialSeries,
     tenant: { ...tenantRecord, saasPlan: activePlan },
     features,
     branches,

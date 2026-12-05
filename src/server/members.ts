@@ -400,10 +400,26 @@ export async function members(c: Context, action: string, input: unknown) {
       const linkedUser = member.userId
         ? await tx.user.findUnique({
             where: { id: member.userId },
-            select: { image: true, username: true },
+            select: { image: true, username: true, athleteProfile: { select: { gender: true } } },
           })
         : null;
       const avatarUrl = linkedUser?.image ?? null;
+      const gender = linkedUser?.athleteProfile?.gender || '';
+      const welcomeWord =
+        gender === 'Mujer' ? '¡Bienvenida' : gender === 'Hombre' ? '¡Bienvenido' : '¡Hola';
+      const welcomePhrases = [
+        'Que tengas un excelente día, hoy se entrena con todo.',
+        'Cada repetición suma, ¡a darle con toda la energía!',
+        'Tu constancia se nota, ¡hoy superas tu mejor versión!',
+        'Qué gusto verte hoy, que tengas una sesión increíble.',
+        'Llegaste al lugar correcto, ¡a romperla hoy!',
+      ];
+      const goodbyePhrases = [
+        '¡Excelente trabajo hoy! Descansa e hidrátate bien.',
+        '¡Misión cumplida! Un paso más cerca de tu meta.',
+        '¡Gran entrenamiento! Nos vemos en tu próxima sesión.',
+      ];
+      const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)];
       const openVisit = await tx.visit.findFirst({
         where: { tenantId: c.tenantId, memberId: member.id, exitedAt: null },
       });
@@ -447,6 +463,7 @@ export async function members(c: Context, action: string, input: unknown) {
           avatarUrl,
           durationMinutes,
           title: `¡Hasta pronto, ${firstName}!`,
+          motivation: pick(goodbyePhrases),
           message: `Salida registrada (${durationMinutes} min entrenando).`,
         };
       }
@@ -499,7 +516,8 @@ export async function members(c: Context, action: string, input: unknown) {
           daysLeft,
           expiringSoon: Boolean(warning),
           warning,
-          title: `¡Bienvenido/a, ${firstName}!`,
+          title: `${welcomeWord}, ${firstName}!`,
+          motivation: pick(welcomePhrases),
           message: warning
             ? `Entrada registrada · ${warning}`
             : `Entrada registrada · Vigente hasta ${endsFormatted}.`,

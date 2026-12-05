@@ -6511,3 +6511,325 @@ body {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 }
+
+
+/* =========================================================================
+   Owner Money Movement Chart, Open Shifts, Mi Gym Buttons & Kiosk Snowfall
+   ========================================================================= */
+
+.ios-money-panel {
+  overflow: hidden;
+}
+
+.ios-money-kpis {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ios-money-kpi {
+  padding: 10px 15px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(203, 213, 225, 0.55);
+  display: grid;
+  gap: 2px;
+  min-width: 122px;
+}
+
+.ios-money-kpi small {
+  font-size: 11px;
+  font-weight: 650;
+  color: #64748b;
+}
+
+.ios-money-kpi strong {
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ios-money-kpi.in strong {
+  color: #15803d;
+}
+
+.ios-money-kpi.out strong {
+  color: #dc2626;
+}
+
+.ios-money-kpi.net strong {
+  color: #0f172a;
+}
+
+.ios-money-chart {
+  height: 210px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 24px 8px;
+  align-items: end;
+}
+
+.ios-money-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ios-money-val {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.ios-money-bars {
+  height: 138px;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ios-money-bar {
+  width: 16px;
+  border-radius: 999px 999px 6px 6px;
+  min-height: 4px;
+  transition: height 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ios-money-bar.in {
+  background: linear-gradient(180deg, #34d399 0%, #16a34a 100%);
+  box-shadow: 0 4px 12px rgba(22, 163, 74, 0.22);
+}
+
+.ios-money-bar.out {
+  background: linear-gradient(180deg, #fb7185 0%, #dc2626 100%);
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.2);
+}
+
+.ios-money-col small {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: capitalize;
+}
+
+.ios-legend-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ios-legend-row .dot-in,
+.ios-legend-row .dot-out {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.ios-legend-row .dot-in {
+  background: #16a34a;
+}
+
+.ios-legend-row .dot-out {
+  background: #dc2626;
+  margin-left: 10px;
+}
+
+.ios-open-shifts-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 13px 18px;
+  margin-bottom: 18px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  font-size: 13.5px;
+}
+
+/* Mi Gym / Settings Button Cohesion (Liquid Glass Pills) */
+.settings-page .button,
+.settings-page .settings-plan-button,
+.settings-quote .button,
+.logo-upload .button {
+  border-radius: 999px !important;
+  min-height: 40px;
+  font-weight: 650;
+}
+
+.settings-plan-card {
+  border-radius: 24px !important;
+  background: rgba(255, 255, 255, 0.76) !important;
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.9) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+}
+
+.settings-plan-card.current {
+  border-color: rgba(0, 113, 227, 0.45) !important;
+  box-shadow: 0 14px 34px rgba(0, 113, 227, 0.12);
+}
+
+.settings-quote {
+  border-radius: 22px !important;
+  background: rgba(248, 250, 252, 0.82) !important;
+  border: 1px solid rgba(203, 213, 225, 0.55) !important;
+}
+
+/* Kiosk Multi-method, Motivational Greeting & Christmas Snowfall Animation */
+.kiosk-shell {
+  position: relative;
+  overflow-x: hidden;
+}
+
+.kiosk-icon-active {
+  background: rgba(147, 197, 253, 0.28) !important;
+  color: #e0f2fe !important;
+}
+
+.kiosk-methods-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kiosk-method-active {
+  border-color: #0071e3 !important;
+  background: rgba(0, 113, 227, 0.12) !important;
+  color: #005bb5 !important;
+}
+
+.kiosk-sensor-note {
+  text-align: center;
+  font-size: 13px;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.kiosk-qr-box {
+  max-width: 360px;
+  margin: 0 auto;
+  width: 100%;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid #d5dee8;
+  background: #f8fafc;
+}
+
+.kiosk-motivation {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 17px;
+  font-weight: 700;
+  margin: 2px 0 4px;
+}
+
+@keyframes kioskPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.kiosk-pop {
+  animation: kioskPopIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.kiosk-snow-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 40;
+}
+
+@keyframes kioskSnowFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  50% {
+    transform: translate3d(24px, 50vh, 0) rotate(180deg);
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-18px, 108vh, 0) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+.kiosk-snowflake {
+  position: absolute;
+  top: -8vh;
+  color: #ffffff;
+  text-shadow: 0 0 10px rgba(186, 230, 253, 0.9);
+  user-select: none;
+  animation-name: kioskSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@media (max-width: 640px) {
+  .ios-money-chart {
+    padding: 12px 10px 6px;
+    gap: 6px;
+  }
+
+  .ios-money-bar {
+    width: 11px;
+  }
+
+  .ios-money-val {
+    display: none;
+  }
+
+  .ios-money-kpis {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ios-money-kpi {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+
+  .ios-money-kpi strong {
+    font-size: 14px;
+  }
+}

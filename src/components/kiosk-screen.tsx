@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -8,14 +8,23 @@ import {
   CheckCircle2,
   Delete,
   Dumbbell,
+  Fingerprint,
   Keyboard,
+  Lock,
   LogOut,
+  Nfc,
+  QrCode,
+  Snowflake,
+  Sparkles,
+  Unlock,
   Users,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { WorkspaceData } from '@/lib/workspace-types';
+import { QrScanner } from './qr-scanner';
 
 type KioskOutcome = {
   ok: boolean;
@@ -37,10 +46,19 @@ type KioskOutcome = {
   daysLeft?: number;
   durationMinutes?: number;
   warning?: string | null;
+  motivation?: string | null;
   title: string;
   message: string;
   timestamp: string;
 };
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 function playTone(kind: 'ok' | 'warn' | 'deny') {
   try {
@@ -54,20 +72,21 @@ function playTone(kind: 'ok' | 'warn' | 'deny') {
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.value = freq;
-      gain.gain.value = 0.12;
+      gain.gain.value = 0.11;
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(ctx.currentTime + start);
       osc.stop(ctx.currentTime + start + dur);
     };
     if (kind === 'ok') {
-      beep(660, 0, 0.12);
-      beep(880, 0.12, 0.16);
+      beep(659.25, 0, 0.12);
+      beep(880, 0.12, 0.15);
+      beep(1046.5, 0.25, 0.2);
     } else if (kind === 'warn') {
-      beep(587, 0, 0.14);
-      beep(587, 0.18, 0.14);
+      beep(587.33, 0, 0.14);
+      beep(587.33, 0.18, 0.16);
     } else {
-      beep(240, 0, 0.25, 'sawtooth');
+      beep(240, 0, 0.26, 'sawtooth');
     }
   } catch {
     // Ignore audio context restrictions
@@ -81,13 +100,42 @@ export function KioskScreen() {
   const [mode, setMode] = useState<'AUTO' | 'ENTER' | 'EXIT'>('AUTO');
   const [soundOn, setSoundOn] = useState(true);
   const [showKeypad, setShowKeypad] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [sensorNotice, setSensorNotice] = useState('');
+  const [nfcActive, setNfcActive] = useState(false);
+  const [holidaySnowEnabled, setHolidaySnowEnabled] = useState(() => new Date().getMonth() === 11);
+  const [snowBurstKey, setSnowBurstKey] = useState(0);
+
+  // PIN Lock state
+  const [locked, setLocked] = useState(false);
+  const [pinModal, setPinModal] = useState<'set' | 'unlock' | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinError, setPinError] = useState('');
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<KioskOutcome | null>(null);
   const [recentLog, setRecentLog] = useState<KioskOutcome[]>([]);
   const [clock, setClock] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const scanLockRef = useRef(false);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const snowflakes = useMemo(
+    () =>
+      Array.from({ length: 34 }, (_, i) => ({
+        id: i,
+        left: `${(i * 3.1 + (i % 5) * 4.3) % 98}%`,
+        delay: `${(i % 7) * 0.35}s`,
+        duration: `${3.6 + (i % 5) * 0.75}s`,
+        size: `${11 + (i % 4) * 5}px`,
+        opacity: 0.45 + (i % 4) * 0.14,
+      })),
+    [],
+  );
+
+  const lockStorageKey = workspace ? `gymia_kiosk_pin_${workspace.tenant.id}` : '';
 
   const loadWorkspace = useCallback(async () => {
     const res = await fetch('/api/workspace', { cache: 'no-store' });
@@ -108,6 +156,12 @@ export function KioskScreen() {
     setBranchId((old) =>
       data.branches.some((b: { id: string }) => b.id === old) ? old : data.branches[0]?.id || '',
     );
+    try {
+      const savedHash = localStorage.getItem(`gymia_kiosk_pin_${data.tenant.id}`);
+      if (savedHash) setLocked(true);
+    } catch {
+      // Ignore storage access errors
+    }
   }, []);
 
   useEffect(() => {
@@ -128,9 +182,21 @@ export function KioskScreen() {
     return () => clearInterval(id);
   }, []);
 
-  // Keep keyboard focus locked onto the code input so members only type & hit Enter
+  // Warn before accidentally closing/leaving while kiosk is PIN-locked
+  useEffect(() => {
+    if (!locked) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [locked]);
+
+  // Keep keyboard focus locked onto the code input unless PIN modal or select is active
   useEffect(() => {
     const focusInput = () => {
+      if (pinModal || showQr) return;
       if (document.activeElement?.tagName !== 'SELECT') {
         inputRef.current?.focus();
       }
@@ -138,57 +204,162 @@ export function KioskScreen() {
     focusInput();
     window.addEventListener('click', focusInput);
     return () => window.removeEventListener('click', focusInput);
-  }, [workspace]);
+  }, [workspace, pinModal, showQr]);
 
-  const submitCode = async (rawCode: string) => {
-    const clean = rawCode.trim();
-    if (!clean || !workspace || !branchId || busy) return;
-    setBusy(true);
-    setError('');
-    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+  const submitCode = useCallback(
+    async (rawCode: string) => {
+      const clean = rawCode.trim();
+      if (!clean || !workspace || !branchId || busy) return;
+      setBusy(true);
+      setError('');
+      setSensorNotice('');
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
 
-    try {
-      const res = await fetch('/api/operations', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-tenant-id': workspace.tenant.id,
-        },
-        body: JSON.stringify({
-          action: 'visit.kiosk',
-          input: { code: clean, branchId, mode },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error al validar acceso.');
+      try {
+        const res = await fetch('/api/operations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-tenant-id': workspace.tenant.id,
+          },
+          body: JSON.stringify({
+            action: 'visit.kiosk',
+            input: { code: clean, branchId, mode },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Error al validar acceso.');
 
-      const entry: KioskOutcome = {
-        ...data,
-        timestamp: new Date().toLocaleTimeString('es-MX', {
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-      };
-      setResult(entry);
-      setRecentLog((prev) => [entry, ...prev].slice(0, 6));
-      setCode('');
+        const entry: KioskOutcome = {
+          ...data,
+          timestamp: new Date().toLocaleTimeString('es-MX', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        };
+        setResult(entry);
+        setRecentLog((prev) => [entry, ...prev].slice(0, 6));
+        setCode('');
 
-      if (soundOn) {
-        if (entry.outcome === 'ENTER_WARNING') playTone('warn');
-        else if (entry.ok) playTone('ok');
-        else playTone('deny');
+        if (entry.ok && holidaySnowEnabled) {
+          setSnowBurstKey((k) => k + 1);
+        }
+
+        if (soundOn) {
+          if (entry.outcome === 'ENTER_WARNING') playTone('warn');
+          else if (entry.ok) playTone('ok');
+          else playTone('deny');
+        }
+
+        if (entry.ok) void loadWorkspace();
+
+        resetTimerRef.current = setTimeout(() => {
+          setResult(null);
+        }, 6500);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'No se pudo procesar el registro.');
+      } finally {
+        setBusy(false);
+        setTimeout(() => {
+          if (!pinModal && !showQr) inputRef.current?.focus();
+        }, 50);
       }
+    },
+    [workspace, branchId, busy, mode, holidaySnowEnabled, soundOn, loadWorkspace, pinModal, showQr],
+  );
 
-      if (entry.ok) void loadWorkspace();
+  const handleQrScan = useCallback(
+    (text: string) => {
+      if (scanLockRef.current) return;
+      scanLockRef.current = true;
+      setShowQr(false);
+      void submitCode(text).finally(() => {
+        setTimeout(() => {
+          scanLockRef.current = false;
+        }, 1800);
+      });
+    },
+    [submitCode],
+  );
 
-      resetTimerRef.current = setTimeout(() => {
-        setResult(null);
-      }, 6000);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo procesar el registro.');
-    } finally {
-      setBusy(false);
-      setTimeout(() => inputRef.current?.focus(), 40);
+  const startWebNfc = async () => {
+    setSensorNotice('');
+    const win = window as unknown as {
+      NDEFReader?: new () => {
+        scan: () => Promise<void>;
+        onreading: ((event: { serialNumber?: string; message?: { records?: { data?: DataView }[] } }) => void) | null;
+      };
+    };
+    if (!win.NDEFReader) {
+      setSensorNotice(
+        'NFC opcional: si conectas un lector NFC USB de escritorio funciona directo en el campo de código; en Android Chrome puedes leer tarjetas acercándolas al equipo.',
+      );
+      return;
+    }
+    try {
+      const reader = new win.NDEFReader();
+      await reader.scan();
+      setNfcActive(true);
+      setSensorNotice('Lector NFC activo: acerca tu tarjeta o pulsera para registrar entrada.');
+      reader.onreading = (event) => {
+        let token = event.serialNumber || '';
+        const firstRecord = event.message?.records?.[0];
+        if (firstRecord?.data) {
+          try {
+            const decoded = new TextDecoder().decode(firstRecord.data);
+            if (decoded.trim()) token = decoded.trim();
+          } catch {
+            // Keep serialNumber
+          }
+        }
+        if (token) void submitCode(token);
+      };
+    } catch {
+      setSensorNotice(
+        'No se pudo activar Web NFC en este navegador. Los lectores NFC USB funcionan automáticamente en el campo de código.',
+      );
+    }
+  };
+
+  const handlePinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError('');
+    if (!/^\d{4,6}$/.test(pinInput)) {
+      setPinError('Ingresa un PIN numérico de 4 a 6 dígitos.');
+      return;
+    }
+    if (pinModal === 'set') {
+      if (pinInput !== pinConfirm) {
+        setPinError('Los PIN no coinciden.');
+        return;
+      }
+      const hashed = await sha256Hex(`${workspace?.tenant.id}:${pinInput}`);
+      try {
+        localStorage.setItem(lockStorageKey, hashed);
+      } catch {
+        // Ignore storage restrictions
+      }
+      setLocked(true);
+      setPinModal(null);
+      setPinInput('');
+      setPinConfirm('');
+      return;
+    }
+    if (pinModal === 'unlock') {
+      const hashed = await sha256Hex(`${workspace?.tenant.id}:${pinInput}`);
+      const stored = localStorage.getItem(lockStorageKey);
+      if (stored && stored !== hashed) {
+        setPinError('PIN incorrecto. Intenta de nuevo.');
+        return;
+      }
+      try {
+        localStorage.removeItem(lockStorageKey);
+      } catch {
+        // Ignore
+      }
+      setLocked(false);
+      setPinModal(null);
+      setPinInput('');
     }
   };
 
@@ -233,6 +404,27 @@ export function KioskScreen() {
       className={`kiosk-shell tone-${tone}`}
       style={{ '--accent': workspace.tenant.color } as React.CSSProperties}
     >
+      {/* Seasonal Christmas Snowfall Overlay on Check-in */}
+      {holidaySnowEnabled && snowBurstKey > 0 && result?.ok && (
+        <div key={snowBurstKey} className="kiosk-snow-layer" aria-hidden="true">
+          {snowflakes.map((flake) => (
+            <span
+              key={flake.id}
+              className="kiosk-snowflake"
+              style={{
+                left: flake.left,
+                animationDelay: flake.delay,
+                animationDuration: flake.duration,
+                fontSize: flake.size,
+                opacity: flake.opacity,
+              }}
+            >
+              ❄
+            </span>
+          ))}
+        </div>
+      )}
+
       <header className="kiosk-top">
         <div className="kiosk-brand">
           {workspace.tenant.logoUrl ? (
@@ -244,7 +436,11 @@ export function KioskScreen() {
           )}
           <div>
             <strong>{workspace.tenant.name}</strong>
-            <small>Control de acceso por ID corto o @usuario</small>
+            <small>
+              {locked
+                ? 'Modo Kiosco bloqueado · Registro de entradas y salidas'
+                : 'Control de acceso · @usuario, código corto o QR'}
+            </small>
           </div>
         </div>
 
@@ -253,7 +449,8 @@ export function KioskScreen() {
             <Users size={15} /> {occupancy} dentro
           </span>
           <span className="kiosk-clock">{clock}</span>
-          {workspace.branches.length > 1 && (
+
+          {!locked && workspace.branches.length > 1 && (
             <select
               aria-label="Sucursal"
               value={branchId}
@@ -266,14 +463,25 @@ export function KioskScreen() {
               ))}
             </select>
           )}
+
+          <button
+            type="button"
+            className={`icon-button ${holidaySnowEnabled ? 'kiosk-icon-active' : ''}`}
+            title={holidaySnowEnabled ? 'Nieve navideña activa' : 'Activar nieve navideña'}
+            onClick={() => setHolidaySnowEnabled((v) => !v)}
+          >
+            <Snowflake size={18} />
+          </button>
+
           <button
             type="button"
             className="icon-button"
-            title={showKeypad ? 'Ocultar teclado en pantalla' : 'Mostrar teclado en pantalla'}
+            title={showKeypad ? 'Ocultar teclado táctil' : 'Mostrar teclado táctil'}
             onClick={() => setShowKeypad((v) => !v)}
           >
             <Keyboard size={18} />
           </button>
+
           <button
             type="button"
             className="icon-button"
@@ -282,35 +490,66 @@ export function KioskScreen() {
           >
             {soundOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
           </button>
-          <Link className="button secondary small" href="/">
-            <ArrowLeft size={15} /> Panel
-          </Link>
+
+          {locked ? (
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() => {
+                setPinInput('');
+                setPinError('');
+                setPinModal('unlock');
+              }}
+            >
+              <Unlock size={15} /> Desbloquear
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => {
+                  setPinInput('');
+                  setPinConfirm('');
+                  setPinError('');
+                  setPinModal('set');
+                }}
+              >
+                <Lock size={15} /> Bloquear con PIN
+              </button>
+              <Link className="button secondary small" href="/">
+                <ArrowLeft size={15} /> Panel
+              </Link>
+            </>
+          )}
         </div>
       </header>
 
       <section className="kiosk-main">
         <div className="kiosk-card">
-          <div className="kiosk-mode-bar" role="group" aria-label="Modo de registro">
-            {(
-              [
-                ['AUTO', 'Automático (Entrada / Salida)'],
-                ['ENTER', 'Solo Entrada'],
-                ['EXIT', 'Solo Salida'],
-              ] as const
-            ).map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                className={mode === m ? 'active' : ''}
-                onClick={() => {
-                  setMode(m);
-                  inputRef.current?.focus();
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {!locked && (
+            <div className="kiosk-mode-bar" role="group" aria-label="Modo de registro">
+              {(
+                [
+                  ['AUTO', 'Automático (Entrada / Salida)'],
+                  ['ENTER', 'Solo Entrada'],
+                  ['EXIT', 'Solo Salida'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={mode === m ? 'active' : ''}
+                  onClick={() => {
+                    setMode(m);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <form
             className="kiosk-form"
@@ -320,7 +559,7 @@ export function KioskScreen() {
             }}
           >
             <label htmlFor="kiosk-code-input">
-              Escribe tu número de ID o @usuario y presiona Enter
+              Escribe tu @usuario o código corto y presiona Enter
             </label>
             <div className="kiosk-input-row">
               <input
@@ -329,7 +568,7 @@ export function KioskScreen() {
                 type="text"
                 autoComplete="off"
                 autoFocus
-                placeholder="Ej. 1001 o @mariana"
+                placeholder="Ej. @joselin o 1001"
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);
@@ -337,10 +576,54 @@ export function KioskScreen() {
                 }}
               />
               <button className="button primary kiosk-submit" disabled={busy || !code.trim()}>
-                {busy ? 'Validando…' : 'Registrar'}
+                {busy ? 'Validando…' : 'Entrar / Salir'}
               </button>
             </div>
           </form>
+
+          {/* Alternative check-in methods: QR (working) + NFC & Huella (optional hardware) */}
+          <div className="kiosk-methods-bar" aria-label="Métodos alternativos de acceso">
+            <button
+              type="button"
+              className={`button secondary small ${showQr ? 'kiosk-method-active' : ''}`}
+              onClick={() => {
+                setShowQr((v) => !v);
+                setSensorNotice('');
+              }}
+            >
+              <QrCode size={16} /> {showQr ? 'Cerrar QR' : 'Escanear QR'}
+            </button>
+            <button
+              type="button"
+              className={`button secondary small ${nfcActive ? 'kiosk-method-active' : ''}`}
+              onClick={() => void startWebNfc()}
+            >
+              <Nfc size={16} /> {nfcActive ? 'NFC activo' : 'Tarjeta NFC (opcional)'}
+            </button>
+            <button
+              type="button"
+              className="button secondary small"
+              onClick={() =>
+                setSensorNotice(
+                  'Lector de huella opcional: listo para conectarse cuando el gimnasio incorpore un lector biométrico compatible.',
+                )
+              }
+            >
+              <Fingerprint size={16} /> Huella (opcional)
+            </button>
+          </div>
+
+          {sensorNotice && (
+            <p className="kiosk-sensor-note" role="status">
+              {sensorNotice}
+            </p>
+          )}
+
+          {showQr && (
+            <div className="kiosk-qr-box">
+              <QrScanner onScan={handleQrScan} />
+            </div>
+          )}
 
           {showKeypad && (
             <div className="kiosk-keypad">
@@ -381,7 +664,12 @@ export function KioskScreen() {
           )}
 
           {result ? (
-            <div className={`kiosk-feedback ${tone}`} role="status" aria-live="assertive">
+            <div
+              key={`${result.timestamp}-${result.memberName || result.title}`}
+              className={`kiosk-feedback ${tone} kiosk-pop`}
+              role="status"
+              aria-live="assertive"
+            >
               <div className="kiosk-feedback-icon">
                 {result.avatarUrl ? (
                   <img
@@ -400,6 +688,11 @@ export function KioskScreen() {
               </div>
               <div className="kiosk-feedback-body">
                 <h1>{result.title}</h1>
+                {result.motivation && (
+                  <p className="kiosk-motivation">
+                    <Sparkles size={16} /> {result.motivation}
+                  </p>
+                )}
                 {result.memberName && (
                   <span className="kiosk-member-tag">
                     {result.memberName}
@@ -422,9 +715,9 @@ export function KioskScreen() {
           ) : (
             <div className="kiosk-idle-hint">
               <p>
-                Listo para recibir el siguiente registro. El sistema detecta automáticamente si es{' '}
-                <strong>entrada</strong> o <strong>salida</strong> y avisa cuando faltan 5 días o
-                menos para renovar membresía.
+                {holidaySnowEnabled ? '❄️ Felices fiestas · ' : ''}
+                Escribe tu <strong>@usuario</strong>, tu <strong>código corto</strong> o escanea tu{' '}
+                <strong>QR</strong>. Entrada y salida se detectan en automático.
               </p>
             </div>
           )}
@@ -453,6 +746,79 @@ export function KioskScreen() {
           </aside>
         )}
       </section>
+
+      {/* PIN Lock / Unlock Modal */}
+      {pinModal && (
+        <div
+          className="athlete-modal-backdrop"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPinModal(null);
+          }}
+        >
+          <section className="athlete-modal" role="dialog" aria-modal="true">
+            <button
+              type="button"
+              className="icon-button athlete-modal-close"
+              aria-label="Cerrar"
+              onClick={() => setPinModal(null)}
+            >
+              <X size={20} />
+            </button>
+            <span className="eyebrow">SEGURIDAD DEL KIOSCO</span>
+            <h2>
+              {pinModal === 'set' ? 'Bloquear pantalla con PIN' : 'Desbloquear pantalla Kiosco'}
+            </h2>
+            <p className="personal-muted">
+              {pinModal === 'set'
+                ? 'Crea un PIN numérico (4 a 6 dígitos). Mientras esté bloqueada, los socios no podrán salir hacia el panel administrativo.'
+                : 'Ingresa el PIN de dueño/recepción para volver a habilitar los controles y salir al panel.'}
+            </p>
+            <form
+              className="personal-form"
+              style={{ width: '100%' }}
+              onSubmit={(e) => void handlePinSubmit(e)}
+            >
+              <label className="personal-field">
+                PIN (4 a 6 números)
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  autoFocus
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
+                  placeholder="••••"
+                  required
+                />
+              </label>
+              {pinModal === 'set' && (
+                <label className="personal-field">
+                  Confirmar PIN
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pinConfirm}
+                    onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))}
+                    placeholder="••••"
+                    required
+                  />
+                </label>
+              )}
+              {pinError && (
+                <p className="form-error" role="alert">
+                  {pinError}
+                </p>
+              )}
+              <button className="button primary wide">
+                {pinModal === 'set' ? <Lock size={16} /> : <Unlock size={16} />}
+                {pinModal === 'set' ? 'Activar bloqueo' : 'Desbloquear kiosco'}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

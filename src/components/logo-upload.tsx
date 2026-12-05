@@ -53,24 +53,25 @@ export function LogoUpload({
         WebP de alta calidad, conservando transparencias. Máximo 256 KB guardados por gimnasio; cada
         cambio reemplaza el logo anterior.
       </p>
-      <label>
-        Seleccionar logo
-        <input
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          disabled={busy}
-          onChange={(e) => {
-            setFile(e.target.files?.[0] || null);
-            setMessage('');
-          }}
-        />
-      </label>
-      <div className="inline-actions">
-        <button className="button secondary" disabled={busy || !file} onClick={() => void save()}>
+      <div className="inline-actions" style={{ marginTop: 10 }}>
+        <label className="button secondary small" style={{ cursor: 'pointer' }}>
+          {file ? `Archivo: ${file.name.slice(0, 18)}` : 'Seleccionar logo'}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            disabled={busy}
+            onChange={(e) => {
+              setFile(e.target.files?.[0] || null);
+              setMessage('');
+            }}
+          />
+        </label>
+        <button className="button primary small" disabled={busy || !file} onClick={() => void save()}>
           {busy ? 'Guardando…' : 'Guardar logo'}
         </button>
         {logoUrl && (
-          <button className="text-button" disabled={busy} onClick={() => void save(true)}>
+          <button className="button secondary small" disabled={busy} onClick={() => void save(true)}>
             Quitar logo
           </button>
         )}
