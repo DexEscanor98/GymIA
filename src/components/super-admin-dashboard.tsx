@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   Activity,
   AlertTriangle,
+  ArrowUpRight,
   Building2,
   Check,
   CheckCircle2,
@@ -225,6 +226,41 @@ const roleLabels: Record<string, string> = {
   CLIENT: 'Socio',
 };
 
+const planBarTones: Record<keyof typeof saasPlans, string> = {
+  FREE: 'linear-gradient(90deg, #334155, #64748b)',
+  LITE: 'linear-gradient(90deg, #0284c7, #38bdf8)',
+  BASIC: 'linear-gradient(90deg, #059669, #34d399)',
+  STANDARD: 'linear-gradient(90deg, #4f46e5, #818cf8)',
+  PREMIUM: 'linear-gradient(90deg, #b48a46, #e4d5be)',
+};
+
+const tabMeta: Record<AdminTab, { title: string; subtitle: string }> = {
+  overview: {
+    title: 'Resumen del ecosistema',
+    subtitle: 'Métricas globales, distribución de planes y salud en vivo',
+  },
+  gyms: {
+    title: 'Gimnasios y dueños',
+    subtitle: 'Edita planes SaaS, vigencias, límites o mueve gimnasios a la papelera',
+  },
+  users: {
+    title: 'Usuarios y permisos',
+    subtitle: 'Control total sobre atletas, dueños, Gymia Plus y roles de acceso',
+  },
+  billing: {
+    title: 'Cobros, planes y leads',
+    subtitle: 'Suscripciones SaaS, membresías Gymia Plus y solicitudes de nutriólogo',
+  },
+  trash: {
+    title: 'Papelera de 30 días',
+    subtitle: 'Restaura cuentas o gimnasios antes de la eliminación definitiva',
+  },
+  activity: {
+    title: 'Auditoría y legal',
+    subtitle: 'Bitácora de operaciones y aceptaciones de contratos digitales',
+  },
+};
+
 function initials(name: string) {
   return name
     .split(' ')
@@ -366,6 +402,13 @@ export function SuperAdminDashboard({
     });
   };
 
+  const switchTab = (next: AdminTab) => {
+    setTab(next);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const filteredGyms = useMemo(() => {
     const q = gymSearch.trim().toLowerCase();
     return data.gyms.filter((g) => {
@@ -460,1065 +503,1375 @@ export function SuperAdminDashboard({
     setToast(`Exportados ${filteredUsers.length} usuarios para Excel.`);
   };
 
-  const navItems: { id: AdminTab; label: string; icon: typeof LayoutDashboard; badge?: number }[] = [
-    { id: 'overview', label: 'Resumen', icon: LayoutDashboard },
-    { id: 'gyms', label: 'Gimnasios', icon: Building2, badge: data.kpis.totalGyms },
-    { id: 'users', label: 'Usuarios', icon: Users, badge: data.kpis.totalUsers },
+  const navGroups: {
+    label: string;
+    items: {
+      id: AdminTab;
+      label: string;
+      shortLabel: string;
+      icon: typeof LayoutDashboard;
+      badge?: number;
+      tone?: 'amber';
+    }[];
+  }[] = [
     {
-      id: 'billing',
-      label: 'Cobros',
-      icon: CreditCard,
-      badge: data.kpis.paidGymsCount + data.kpis.activePlusCount || undefined,
+      label: 'General',
+      items: [{ id: 'overview', label: 'Resumen', shortLabel: 'Resumen', icon: LayoutDashboard }],
     },
     {
-      id: 'trash',
-      label: 'Papelera',
-      icon: Trash2,
-      badge: data.kpis.trashCount || undefined,
+      label: 'Gestión',
+      items: [
+        {
+          id: 'gyms',
+          label: 'Gimnasios',
+          shortLabel: 'Gyms',
+          icon: Building2,
+          badge: data.kpis.totalGyms,
+        },
+        {
+          id: 'users',
+          label: 'Usuarios y Dueños',
+          shortLabel: 'Usuarios',
+          icon: Users,
+          badge: data.kpis.totalUsers,
+        },
+        {
+          id: 'billing',
+          label: 'Cobros y Planes',
+          shortLabel: 'Cobros',
+          icon: CreditCard,
+          badge: data.kpis.paidGymsCount + data.kpis.activePlusCount || undefined,
+        },
+      ],
     },
-    { id: 'activity', label: 'Auditoría', icon: ShieldCheck },
+    {
+      label: 'Sistema',
+      items: [
+        {
+          id: 'trash',
+          label: 'Papelera (30d)',
+          shortLabel: 'Papelera',
+          icon: Trash2,
+          badge: data.kpis.trashCount || undefined,
+          tone: data.kpis.trashCount ? 'amber' : undefined,
+        },
+        { id: 'activity', label: 'Auditoría y Legal', shortLabel: 'Auditoría', icon: ShieldCheck },
+      ],
+    },
   ];
 
-  const maxPlanCount = Math.max(1, ...Object.values(data.planDistribution));
+  const allNavItems = navGroups.flatMap((g) => g.items);
+  const totalGymsForPct = Math.max(1, data.kpis.totalGyms);
+  const recentGyms = data.gyms.slice(0, 4);
+  const recentUsers = data.users.slice(0, 4);
+
+  const handleSignOut = async () => {
+    await authClient.signOut();
+    window.location.assign('/admin/login');
+  };
 
   return (
-    <div className="sa-shell">
-      {/* Top Floating Super Admin Header */}
-      <header className="ios-glass-header sa-header">
-        <div className="ios-header-inner">
-          <div className="ios-header-brand">
-            <button
-              type="button"
-              className="sa-brand-chip"
-              onClick={() => setTab('overview')}
-              style={{ border: 0, background: 'none', textAlign: 'left', padding: 0 }}
-            >
-              <span className="sa-brand-orb">
-                <Crown size={16} />
-              </span>
-              <span>
-                <strong className="brand-wordmark">
-                  gymia<span className="brand-dot">.</span>
-                </strong>
-                <small>Super Admin · {admin.name.split(' ')[0]}</small>
-              </span>
-            </button>
+    <div className="sa-layout">
+      {/* ==================== DESKTOP FIXED OBSIDIAN SIDEBAR ==================== */}
+      <aside className="sa-sidebar" aria-label="Menú Super Admin">
+        <div className="sa-sidebar-head">
+          <button
+            type="button"
+            className="sa-sidebar-brand"
+            onClick={() => switchTab('overview')}
+          >
+            <span className="sa-sidebar-orb">
+              <Crown size={17} />
+            </span>
+            <span>
+              <strong className="brand-wordmark">
+                gymia<span className="sa-gold-dot">.</span>
+              </strong>
+              <small>SUPER ADMIN</small>
+            </span>
+          </button>
+        </div>
+
+        <nav className="sa-sidebar-nav">
+          {navGroups.map((group) => (
+            <div key={group.label} className="sa-nav-group">
+              <span className="sa-nav-group-label">{group.label}</span>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`sa-nav-item ${active ? 'active' : ''}`}
+                    onClick={() => switchTab(item.id)}
+                  >
+                    <span className="sa-nav-item-left">
+                      <Icon size={16} />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge !== undefined && (
+                      <span className={`sa-nav-count ${item.tone === 'amber' ? 'amber' : ''}`}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sa-sidebar-quick">
+          <button
+            type="button"
+            className="sa-sidebar-cta"
+            onClick={() => setAnnounceOpen(true)}
+          >
+            <Megaphone size={15} />
+            <span>Enviar aviso global</span>
+          </button>
+          <Link href="/gym" className="sa-sidebar-link">
+            <Building2 size={15} />
+            <span>Abrir Mi Gimnasio</span>
+            <ArrowUpRight size={14} style={{ marginLeft: 'auto', opacity: 0.65 }} />
+          </Link>
+        </div>
+
+        <div className="sa-sidebar-footer">
+          <div className="sa-admin-profile">
+            <span className="sa-admin-avatar">{initials(admin.name)}</span>
+            <div className="sa-admin-meta">
+              <strong>{admin.name}</strong>
+              <small>{admin.email}</small>
+            </div>
           </div>
-
-          <nav className="ios-nav-capsule" aria-label="Navegación Super Admin">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`ios-nav-pill ${tab === item.id ? 'active' : ''}`}
-                  onClick={() => setTab(item.id)}
-                >
-                  <Icon size={15} />
-                  <span>{item.label}</span>
-                  {item.badge !== undefined && <span className="ios-pill-badge">{item.badge}</span>}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="ios-header-actions">
+          <div className="sa-sidebar-footer-actions">
             <button
               type="button"
-              className="ios-utility-pill"
-              title="Enviar aviso global"
-              onClick={() => setAnnounceOpen(true)}
-            >
-              <Megaphone size={15} />
-              <span>Aviso</span>
-            </button>
-            <Link href="/gym" className="ios-utility-pill" title="Abrir mi panel de gimnasio">
-              <Building2 size={15} />
-              <span>Mi Gym</span>
-            </Link>
-            <button
-              type="button"
-              className="ios-icon-glass"
+              className="sa-sidebar-icon-btn"
               title="Actualizar datos"
               disabled={busy}
               onClick={() => void refresh()}
             >
-              <RefreshCw size={16} />
+              <RefreshCw size={15} className={busy ? 'sa-spin' : ''} />
             </button>
             <button
               type="button"
-              className="ios-profile-pill"
+              className="sa-sidebar-icon-btn danger"
               title="Cerrar sesión"
-              onClick={async () => {
-                await authClient.signOut();
-                window.location.assign('/admin/login');
-              }}
+              onClick={() => void handleSignOut()}
             >
               <LogOut size={15} />
             </button>
           </div>
         </div>
-      </header>
+      </aside>
 
-      <main className="sa-content">
-        {error && (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
-        )}
-        {toast && (
-          <div className="sa-toast" role="status">
-            <CheckCircle2 size={16} />
-            <span>{toast}</span>
-            <button type="button" className="icon-button" onClick={() => setToast('')}>
-              <X size={14} />
-            </button>
-          </div>
-        )}
-
-        <div key={tab} className="view-transition-stage">
-          {/* ======================== TAB 1: OVERVIEW ======================== */}
-          {tab === 'overview' && (
-            <>
-              {/* Executive Obsidian Noir Hero */}
-              <section className="sa-hero-banner">
-                <div className="sa-hero-copy">
-                  <span className="sa-hero-pill">
-                    <span className="kicker-dot" /> CONTROL TOTAL · DUEÑO DEL SISTEMA
-                  </span>
-                  <h1>
-                    Hola, {admin.name.split(' ')[0]}. <em>Tu ecosistema en vivo.</em>
-                  </h1>
-                  <p>
-                    Supervisa gimnasios, edita planes o usuarios, envía comunicados oficiales y
-                    recupera elementos eliminados dentro de los últimos 30 días.
-                  </p>
-                  <div className="inline-actions" style={{ marginTop: 8 }}>
-                    <button
-                      type="button"
-                      className="button light-solid small"
-                      onClick={() => setAnnounceOpen(true)}
-                    >
-                      <Megaphone size={15} /> Enviar aviso global
-                    </button>
-                    <button
-                      type="button"
-                      className="button dark-ghost small"
-                      onClick={() => setTab('gyms')}
-                    >
-                      <Building2 size={15} /> Gestionar gimnasios
-                    </button>
-                    <button
-                      type="button"
-                      className="button dark-ghost small"
-                      onClick={() => setTab('trash')}
-                    >
-                      <Trash2 size={15} /> Papelera ({data.kpis.trashCount})
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sa-hero-mrr">
-                  <span>INGRESO MENSUAL ESTIMADO (MRR)</span>
-                  <strong>{money(data.kpis.estimatedTotalMrrCents)}</strong>
-                  <div className="sa-hero-mrr-split">
-                    <div>
-                      <small>Gimnasios SaaS</small>
-                      <b>{money(data.kpis.estimatedGymMrrCents)}</b>
-                    </div>
-                    <div>
-                      <small>Gymia Plus</small>
-                      <b>{money(data.kpis.estimatedPlusMrrCents)}</b>
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              {/* 6 Executive KPI Cards */}
-              <section className="sa-kpi-grid">
-                <article className="sa-kpi-card" onClick={() => setTab('gyms')} role="button" tabIndex={0}>
-                  <div className="sa-kpi-top">
-                    <span>Gimnasios activos</span>
-                    <span className="sa-kpi-orb">
-                      <Building2 size={17} />
-                    </span>
-                  </div>
-                  <strong>{data.kpis.totalGyms}</strong>
-                  <small>{data.kpis.paidGymsCount} con plan de pago activo</small>
-                </article>
-
-                <article className="sa-kpi-card" onClick={() => setTab('users')} role="button" tabIndex={0}>
-                  <div className="sa-kpi-top">
-                    <span>Usuarios totales</span>
-                    <span className="sa-kpi-orb">
-                      <Users size={17} />
-                    </span>
-                  </div>
-                  <strong>{data.kpis.totalUsers}</strong>
-                  <small>
-                    {data.kpis.athletesCount} atletas · {data.kpis.staffUsersCount} dueños/staff
-                  </small>
-                </article>
-
-                <article className="sa-kpi-card" onClick={() => setTab('billing')} role="button" tabIndex={0}>
-                  <div className="sa-kpi-top">
-                    <span>Gymia Plus activos</span>
-                    <span className="sa-kpi-orb">
-                      <Sparkles size={17} />
-                    </span>
-                  </div>
-                  <strong>{data.kpis.activePlusCount}</strong>
-                  <small>Suscripciones personales vigentes</small>
-                </article>
-
-                <article className="sa-kpi-card">
-                  <div className="sa-kpi-top">
-                    <span>Socios en red</span>
-                    <span className="sa-kpi-orb">
-                      <Activity size={17} />
-                    </span>
-                  </div>
-                  <strong>{data.kpis.totalMembers}</strong>
-                  <small>{data.kpis.visitsToday} entradas hoy · {data.kpis.activeGroupClasses} clases</small>
-                </article>
-
-                <article className="sa-kpi-card">
-                  <div className="sa-kpi-top">
-                    <span>Volumen en cajas (30d)</span>
-                    <span className="sa-kpi-orb">
-                      <Wallet size={17} />
-                    </span>
-                  </div>
-                  <strong>{money(data.kpis.gymSales30dCents)}</strong>
-                  <small>{data.kpis.gymSales30dCount} cobros registrados en gimnasios</small>
-                </article>
-
-                <article className="sa-kpi-card" onClick={() => setTab('trash')} role="button" tabIndex={0}>
-                  <div className="sa-kpi-top">
-                    <span>En papelera (30 días)</span>
-                    <span className="sa-kpi-orb">
-                      <Trash2 size={17} />
-                    </span>
-                  </div>
-                  <strong>{data.kpis.trashCount}</strong>
-                  <small>Restaurables antes de purga automática</small>
-                </article>
-              </section>
-
-              <div className="personal-grid">
-                <section className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <span className="eyebrow">DISTRIBUCIÓN SAAS</span>
-                      <h2>Gimnasios por plan</h2>
-                    </div>
-                  </div>
-                  <div className="sa-plan-bars">
-                    {(Object.keys(saasPlans) as (keyof typeof saasPlans)[]).map((planKey) => {
-                      const count = data.planDistribution[planKey] || 0;
-                      const pct = Math.round((count / maxPlanCount) * 100);
-                      return (
-                        <div key={planKey} className="sa-plan-bar-row">
-                          <div className="sa-plan-bar-meta">
-                            <strong>{saasPlans[planKey].name}</strong>
-                            <span>
-                              {count} gym(s) ·{' '}
-                              {saasPlans[planKey].priceCents
-                                ? `${money(saasPlans[planKey].priceCents)}/mes`
-                                : 'Gratis'}
-                            </span>
-                          </div>
-                          <div className="gc-capacity-bar">
-                            <div
-                              className="gc-capacity-fill"
-                              style={{ width: `${Math.max(count ? 8 : 0, pct)}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="panel">
-                  <div className="panel-heading">
-                    <div>
-                      <span className="eyebrow">INFRAESTRUCTURA</span>
-                      <h2>Salud del sistema</h2>
-                    </div>
-                  </div>
-                  <div className="sa-health-list">
-                    <div className="sa-health-row">
-                      <span>Mercado Pago ({data.systemHealth.paymentMode})</span>
-                      <span
-                        className={`badge ${data.systemHealth.mercadoPagoConfigured ? 'green' : 'amber'}`}
-                      >
-                        {data.systemHealth.mercadoPagoConfigured ? 'Activo' : 'Pendiente'}
-                      </span>
-                    </div>
-                    <div className="sa-health-row">
-                      <span>Correo (Brevo / Resend)</span>
-                      <span
-                        className={`badge ${data.systemHealth.emailConfigured ? 'green' : 'amber'}`}
-                      >
-                        {data.systemHealth.emailConfigured ? 'Activo' : 'Pendiente'}
-                      </span>
-                    </div>
-                    <div className="sa-health-row">
-                      <span>Verificación SMS (Twilio)</span>
-                      <span
-                        className={`badge ${data.systemHealth.smsConfigured ? 'green' : 'amber'}`}
-                      >
-                        {data.systemHealth.smsConfigured ? 'Activo' : 'Opcional'}
-                      </span>
-                    </div>
-                    <div className="sa-health-row">
-                      <span>Retención de papelera</span>
-                      <span className="badge green">30 días · Auto-purga diaria</span>
-                    </div>
-                    <div className="sa-health-row">
-                      <span>Super Admins en env</span>
-                      <code>{data.systemHealth.configuredSuperAdminEmails.join(', ')}</code>
-                    </div>
-                  </div>
-                </section>
+      {/* ==================== RIGHT MAIN WORKSPACE ==================== */}
+      <div className="sa-main">
+        {/* Solid-Edge Frosted Topbar (top: 0, zero gap above, never clips behind cards) */}
+        <header className="sa-topbar">
+          <div className="sa-topbar-inner">
+            <div className="sa-topbar-left">
+              <button
+                type="button"
+                className="sa-mobile-brand"
+                onClick={() => switchTab('overview')}
+                aria-label="Inicio Super Admin"
+              >
+                <span className="sa-brand-orb">
+                  <Crown size={15} />
+                </span>
+              </button>
+              <div className="sa-topbar-heading">
+                <h1>{tabMeta[tab].title}</h1>
+                <p>{tabMeta[tab].subtitle}</p>
               </div>
-            </>
+            </div>
+
+            <div className="sa-topbar-actions">
+              <button
+                type="button"
+                className="sa-top-btn"
+                onClick={() => setAnnounceOpen(true)}
+              >
+                <Megaphone size={15} />
+                <span>Aviso</span>
+              </button>
+              <Link href="/gym" className="sa-top-btn sa-top-btn-mobile-show">
+                <Building2 size={15} />
+                <span>Mi Gym</span>
+              </Link>
+              <button
+                type="button"
+                className="sa-top-icon-btn"
+                title="Actualizar datos"
+                disabled={busy}
+                onClick={() => void refresh()}
+              >
+                <RefreshCw size={15} className={busy ? 'sa-spin' : ''} />
+              </button>
+              <button
+                type="button"
+                className="sa-top-icon-btn sa-mobile-only"
+                title="Cerrar sesión"
+                onClick={() => void handleSignOut()}
+              >
+                <LogOut size={15} />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="sa-content">
+          {error && (
+            <div className="form-error" role="alert">
+              {error}
+            </div>
+          )}
+          {toast && (
+            <div className="sa-toast" role="status">
+              <span className="sa-toast-left">
+                <CheckCircle2 size={16} />
+                <span>{toast}</span>
+              </span>
+              <button type="button" className="icon-button" onClick={() => setToast('')}>
+                <X size={14} />
+              </button>
+            </div>
           )}
 
-          {/* ======================== TAB 2: GYMS ======================== */}
-          {tab === 'gyms' && (
-            <section className="panel">
-              <div className="panel-heading">
-                <div>
-                  <span className="eyebrow">CONTROL DE GIMNASIOS</span>
-                  <h2>Gimnasios y Dueños ({filteredGyms.length})</h2>
-                </div>
-                <button type="button" className="button secondary small" onClick={exportGymsCsv}>
-                  <Download size={15} /> Exportar Excel
-                </button>
-              </div>
+          <div key={tab} className="view-transition-stage">
+            {/* ======================== TAB 1: OVERVIEW ======================== */}
+            {tab === 'overview' && (
+              <>
+                {/* Executive Obsidian Noir Hero */}
+                <section className="sa-hero-banner">
+                  <div className="sa-hero-copy">
+                    <span className="sa-hero-pill">
+                      <span className="kicker-dot" /> CONTROL TOTAL · DUEÑO DEL SISTEMA
+                    </span>
+                    <h2>
+                      Hola, {admin.name.split(' ')[0]}. <em>Tu ecosistema en vivo.</em>
+                    </h2>
+                    <p>
+                      Supervisa gimnasios, edita planes o usuarios, envía comunicados oficiales y
+                      recupera elementos eliminados dentro de los últimos 30 días.
+                    </p>
+                    <div className="sa-hero-actions">
+                      <button
+                        type="button"
+                        className="button light-solid small"
+                        onClick={() => setAnnounceOpen(true)}
+                      >
+                        <Megaphone size={15} /> Enviar aviso global
+                      </button>
+                      <button
+                        type="button"
+                        className="button dark-ghost small"
+                        onClick={() => switchTab('gyms')}
+                      >
+                        <Building2 size={15} /> Gestionar gimnasios
+                      </button>
+                      <button
+                        type="button"
+                        className="button dark-ghost small"
+                        onClick={() => switchTab('trash')}
+                      >
+                        <Trash2 size={15} /> Papelera ({data.kpis.trashCount})
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="sa-toolbar">
-                <label className="search" style={{ flex: '1 1 260px' }}>
-                  <Search size={16} />
-                  <input
-                    value={gymSearch}
-                    onChange={(e) => setGymSearch(e.target.value)}
-                    placeholder="Buscar gimnasio, slug, dueño o correo…"
-                  />
-                </label>
-                <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
-                  {(['ALL', 'FREE', 'LITE', 'BASIC', 'STANDARD', 'PREMIUM'] as const).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`athlete-chip ${gymPlanFilter === p ? 'active' : ''}`}
-                      onClick={() => setGymPlanFilter(p)}
-                    >
-                      {p === 'ALL' ? 'Todos' : saasPlans[p].name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sa-entity-grid">
-                {filteredGyms.map((g) => (
-                  <article key={g.id} className="sa-entity-card">
-                    <div className="sa-entity-head">
-                      <div className="sa-entity-title">
-                        <span
-                          className="sa-color-dot"
-                          style={{ background: g.color || '#0e1014' }}
-                        />
-                        <div>
-                          <strong>{g.name}</strong>
-                          <small>
-                            <code>{g.publicId}</code> · /{g.slug}
-                          </small>
-                        </div>
+                  <div className="sa-hero-mrr">
+                    <div className="sa-hero-mrr-head">
+                      <span>INGRESO MENSUAL ESTIMADO (MRR)</span>
+                      <span className="sa-live-tag">EN VIVO</span>
+                    </div>
+                    <strong>{money(data.kpis.estimatedTotalMrrCents)}</strong>
+                    <div className="sa-hero-mrr-split">
+                      <div>
+                        <small>Gimnasios SaaS</small>
+                        <b>{money(data.kpis.estimatedGymMrrCents)}</b>
                       </div>
-                      <span className={`badge ${g.effectivePlan === 'FREE' ? '' : 'green'}`}>
-                        {saasPlans[g.effectivePlan].name}
+                      <div>
+                        <small>Gymia Plus</small>
+                        <b>{money(data.kpis.estimatedPlusMrrCents)}</b>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* 6 Executive KPI Cards */}
+                <section className="sa-kpi-grid">
+                  <article
+                    className="sa-kpi-card clickable"
+                    onClick={() => switchTab('gyms')}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="sa-kpi-top">
+                      <span>Gimnasios activos</span>
+                      <span className="sa-kpi-orb tone-ink">
+                        <Building2 size={16} />
                       </span>
                     </div>
-
-                    <div className="sa-entity-owner">
-                      <span>Dueño:</span>{' '}
-                      <strong>{g.owner?.name || 'Sin dueño asignado'}</strong>
-                      {g.owner?.email && <small> · {g.owner.email}</small>}
-                      {g.owner?.phoneNumber && <small> · {g.owner.phoneNumber}</small>}
-                    </div>
-
-                    <div className="sa-mini-stats">
-                      <div>
-                        <small>Sucursales</small>
-                        <strong>{g.counts.branches}</strong>
-                      </div>
-                      <div>
-                        <small>Socios</small>
-                        <strong>{g.counts.members}</strong>
-                      </div>
-                      <div>
-                        <small>Staff</small>
-                        <strong>{g.counts.staff}</strong>
-                      </div>
-                      <div>
-                        <small>Clases</small>
-                        <strong>{g.counts.groupClasses}</strong>
-                      </div>
-                    </div>
-
-                    <div className="sa-entity-foot">
-                      <small className="muted">
-                        {g.subscriptionExpiresAt
-                          ? `Vence: ${fmtDate(g.subscriptionExpiresAt)}`
-                          : g.effectivePlan === 'FREE'
-                            ? `Creado ${fmtDate(g.createdAt)}`
-                            : 'Sin vencimiento'}
-                      </small>
-                      <div className="inline-actions" style={{ gap: 6 }}>
-                        <button
-                          type="button"
-                          className="button primary small"
-                          onClick={() => openGymEditor(g)}
-                        >
-                          <Edit3 size={14} /> Editar todo
-                        </button>
-                        <button
-                          type="button"
-                          className="button secondary small sa-danger-soft"
-                          onClick={() => {
-                            setTrashConfirm({ kind: 'gym', id: g.id, name: g.name });
-                            setTrashReason('');
-                          }}
-                        >
-                          <Trash2 size={14} /> Papelera
-                        </button>
-                      </div>
+                    <strong>{data.kpis.totalGyms}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>{data.kpis.paidGymsCount} con plan de pago activo</small>
+                      <ArrowUpRight size={14} className="sa-kpi-arrow" />
                     </div>
                   </article>
-                ))}
-                {!filteredGyms.length && (
-                  <p className="muted" style={{ padding: 20 }}>
-                    No se encontraron gimnasios con ese filtro.
-                  </p>
-                )}
-              </div>
-            </section>
-          )}
 
-          {/* ======================== TAB 3: USERS ======================== */}
-          {tab === 'users' && (
-            <section className="panel">
-              <div className="panel-heading">
-                <div>
-                  <span className="eyebrow">DIRECTORIO GLOBAL</span>
-                  <h2>Usuarios, Atletas y Dueños ({filteredUsers.length})</h2>
-                </div>
-                <button type="button" className="button secondary small" onClick={exportUsersCsv}>
-                  <Download size={15} /> Exportar Excel
-                </button>
-              </div>
-
-              <div className="sa-toolbar">
-                <label className="search" style={{ flex: '1 1 260px' }}>
-                  <Search size={16} />
-                  <input
-                    value={userSearch}
-                    onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Buscar por nombre, @usuario, correo, teléfono o ID…"
-                  />
-                </label>
-                <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
-                  {(
-                    [
-                      ['ALL', 'Todos'],
-                      ['PLUS', 'Gymia Plus'],
-                      ['STAFF', 'Dueños / Staff'],
-                      ['ATHLETES', 'Atletas'],
-                      ['ADMINS', 'Super Admins'],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={`athlete-chip ${userFilter === k ? 'active' : ''}`}
-                      onClick={() => setUserFilter(k)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="sa-entity-grid">
-                {filteredUsers.map((u) => (
-                  <article key={u.id} className="sa-entity-card">
-                    <div className="sa-entity-head">
-                      <div className="sa-entity-title">
-                        <span className="sa-avatar-orb">{initials(u.name)}</span>
-                        <div>
-                          <div className="inline-actions" style={{ gap: 6 }}>
-                            <strong>{u.name}</strong>
-                            {u.isSuperAdmin && (
-                              <span className="badge green">
-                                <Crown size={11} /> Admin
-                              </span>
-                            )}
-                          </div>
-                          <small>
-                            {u.username ? `@${u.username} · ` : ''}
-                            <code>{u.publicId}</code>
-                          </small>
-                        </div>
-                      </div>
-                      <span className={`badge ${u.personalPlan === 'COACH' ? 'green' : ''}`}>
-                        {u.personalPlan === 'COACH' ? 'Gymia Plus' : 'Gratis'}
+                  <article
+                    className="sa-kpi-card clickable"
+                    onClick={() => switchTab('users')}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="sa-kpi-top">
+                      <span>Usuarios totales</span>
+                      <span className="sa-kpi-orb tone-indigo">
+                        <Users size={16} />
                       </span>
                     </div>
+                    <strong>{data.kpis.totalUsers}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>
+                        {data.kpis.athletesCount} atletas · {data.kpis.staffUsersCount} dueños/staff
+                      </small>
+                      <ArrowUpRight size={14} className="sa-kpi-arrow" />
+                    </div>
+                  </article>
 
-                    <div className="sa-entity-owner">
-                      <strong>{u.email}</strong>
-                      {u.phoneNumber && <small> · {u.phoneNumber}</small>}
-                      <div className="inline-actions" style={{ gap: 6, marginTop: 6 }}>
-                        <span className={`badge ${u.emailVerified ? 'green' : 'amber'}`}>
-                          {u.emailVerified ? 'Correo verificado' : 'Correo pendiente'}
+                  <article
+                    className="sa-kpi-card clickable"
+                    onClick={() => switchTab('billing')}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="sa-kpi-top">
+                      <span>Gymia Plus activos</span>
+                      <span className="sa-kpi-orb tone-gold">
+                        <Sparkles size={16} />
+                      </span>
+                    </div>
+                    <strong>{data.kpis.activePlusCount}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>Suscripciones personales vigentes</small>
+                      <ArrowUpRight size={14} className="sa-kpi-arrow" />
+                    </div>
+                  </article>
+
+                  <article className="sa-kpi-card">
+                    <div className="sa-kpi-top">
+                      <span>Socios en red</span>
+                      <span className="sa-kpi-orb tone-teal">
+                        <Activity size={16} />
+                      </span>
+                    </div>
+                    <strong>{data.kpis.totalMembers}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>
+                        {data.kpis.visitsToday} entradas hoy · {data.kpis.activeGroupClasses} clases
+                      </small>
+                    </div>
+                  </article>
+
+                  <article className="sa-kpi-card">
+                    <div className="sa-kpi-top">
+                      <span>Volumen en cajas (30d)</span>
+                      <span className="sa-kpi-orb tone-emerald">
+                        <Wallet size={16} />
+                      </span>
+                    </div>
+                    <strong>{money(data.kpis.gymSales30dCents)}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>{data.kpis.gymSales30dCount} cobros registrados en gimnasios</small>
+                    </div>
+                  </article>
+
+                  <article
+                    className="sa-kpi-card clickable"
+                    onClick={() => switchTab('trash')}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="sa-kpi-top">
+                      <span>En papelera (30 días)</span>
+                      <span className="sa-kpi-orb tone-amber">
+                        <Trash2 size={16} />
+                      </span>
+                    </div>
+                    <strong>{data.kpis.trashCount}</strong>
+                    <div className="sa-kpi-foot">
+                      <small>Restaurables antes de purga automática</small>
+                      <ArrowUpRight size={14} className="sa-kpi-arrow" />
+                    </div>
+                  </article>
+                </section>
+
+                {/* Analytics Row: SaaS Distribution + System Health */}
+                <div className="sa-split-grid">
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">DISTRIBUCIÓN SAAS</span>
+                        <h2>Gimnasios por plan</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="sa-link-btn"
+                        onClick={() => {
+                          setGymPlanFilter('ALL');
+                          switchTab('gyms');
+                        }}
+                      >
+                        Ver todos <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                    <div className="sa-plan-bars">
+                      {(Object.keys(saasPlans) as (keyof typeof saasPlans)[]).map((planKey) => {
+                        const count = data.planDistribution[planKey] || 0;
+                        const pct = Math.round((count / totalGymsForPct) * 100);
+                        return (
+                          <button
+                            key={planKey}
+                            type="button"
+                            className="sa-plan-bar-row"
+                            onClick={() => {
+                              setGymPlanFilter(planKey);
+                              switchTab('gyms');
+                            }}
+                          >
+                            <div className="sa-plan-bar-meta">
+                              <span className="sa-plan-name">
+                                <strong>{saasPlans[planKey].name}</strong>
+                                <small>
+                                  {saasPlans[planKey].priceCents
+                                    ? `${money(saasPlans[planKey].priceCents)}/mes`
+                                    : 'Gratis'}
+                                </small>
+                              </span>
+                              <span className="sa-plan-count">
+                                <b>{count}</b> gym(s) · {pct}%
+                              </span>
+                            </div>
+                            <div className="sa-bar-track">
+                              <div
+                                className="sa-bar-fill"
+                                style={{
+                                  width: `${count ? Math.max(6, pct) : 0}%`,
+                                  background: planBarTones[planKey],
+                                }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">INFRAESTRUCTURA</span>
+                        <h2>Salud del sistema</h2>
+                      </div>
+                      <span className="sa-status-pill ok">
+                        <span className="sa-status-dot" /> Operativo
+                      </span>
+                    </div>
+                    <div className="sa-health-list">
+                      <div className="sa-health-row">
+                        <span className="sa-health-label">
+                          <span
+                            className={`sa-status-dot ${data.systemHealth.mercadoPagoConfigured ? 'ok' : 'warn'}`}
+                          />
+                          Mercado Pago ({data.systemHealth.paymentMode})
                         </span>
-                        <small className="muted">Registro: {fmtDate(u.createdAt)}</small>
+                        <span
+                          className={`badge ${data.systemHealth.mercadoPagoConfigured ? 'green' : 'amber'}`}
+                        >
+                          {data.systemHealth.mercadoPagoConfigured ? 'Activo' : 'Pendiente'}
+                        </span>
+                      </div>
+                      <div className="sa-health-row">
+                        <span className="sa-health-label">
+                          <span
+                            className={`sa-status-dot ${data.systemHealth.emailConfigured ? 'ok' : 'warn'}`}
+                          />
+                          Correo (Brevo / Resend)
+                        </span>
+                        <span
+                          className={`badge ${data.systemHealth.emailConfigured ? 'green' : 'amber'}`}
+                        >
+                          {data.systemHealth.emailConfigured ? 'Activo' : 'Pendiente'}
+                        </span>
+                      </div>
+                      <div className="sa-health-row">
+                        <span className="sa-health-label">
+                          <span
+                            className={`sa-status-dot ${data.systemHealth.smsConfigured ? 'ok' : 'muted'}`}
+                          />
+                          Verificación SMS (Twilio)
+                        </span>
+                        <span
+                          className={`badge ${data.systemHealth.smsConfigured ? 'green' : 'amber'}`}
+                        >
+                          {data.systemHealth.smsConfigured ? 'Activo' : 'Opcional'}
+                        </span>
+                      </div>
+                      <div className="sa-health-row">
+                        <span className="sa-health-label">
+                          <span className="sa-status-dot ok" />
+                          Retención de papelera
+                        </span>
+                        <span className="badge green">30 días · Auto-purga diaria</span>
+                      </div>
+                      <div className="sa-health-row sa-health-row-col">
+                        <span className="sa-health-label">Super Admins autorizados (env)</span>
+                        <div className="sa-email-chips">
+                          {data.systemHealth.configuredSuperAdminEmails.map((em) => (
+                            <code key={em}>{em}</code>
+                          ))}
+                        </div>
                       </div>
                     </div>
+                  </section>
+                </div>
 
-                    {/* Roles in gyms (editable inline!) */}
-                    {u.roles.length > 0 ? (
-                      <div className="sa-roles-box">
-                        {u.roles.map((r) => (
-                          <div key={r.accessId} className="sa-role-row">
-                            <span>{r.tenantName}</span>
-                            <select
-                              aria-label={`Rol en ${r.tenantName}`}
-                              value={r.role}
-                              disabled={busy}
-                              onChange={(e) =>
-                                void runAction({
-                                  action: 'access.setRole',
-                                  accessId: r.accessId,
-                                  role: e.target.value,
-                                })
-                              }
-                            >
-                              <option value="OWNER">Dueño</option>
-                              <option value="RECEPTION">Recepción</option>
-                              <option value="TRAINER">Entrenador</option>
-                              <option value="CLIENT">Socio</option>
-                            </select>
-                          </div>
-                        ))}
+                {/* Quick Access Recent Gyms & Recent Users */}
+                <div className="sa-split-grid">
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">ACCESO RÁPIDO</span>
+                        <h2>Gimnasios recientes</h2>
                       </div>
-                    ) : (
-                      <small className="muted">
-                        Atleta independiente{u.customGymName ? ` · ${u.customGymName}` : ''}
-                      </small>
-                    )}
+                      <button
+                        type="button"
+                        className="sa-link-btn"
+                        onClick={() => switchTab('gyms')}
+                      >
+                        Gestionar ({data.kpis.totalGyms}) <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                    <div className="sa-compact-list">
+                      {recentGyms.map((g) => (
+                        <div key={g.id} className="sa-compact-row">
+                          <div className="sa-compact-left">
+                            <span
+                              className="sa-color-dot sm"
+                              style={{ background: g.color || '#0e1014' }}
+                            />
+                            <div className="sa-compact-info">
+                              <strong>{g.name}</strong>
+                              <small>
+                                {g.owner?.name || 'Sin dueño'} · {g.counts.members} socio(s)
+                              </small>
+                            </div>
+                          </div>
+                          <div className="sa-compact-right">
+                            <span className={`badge ${g.effectivePlan === 'FREE' ? '' : 'green'}`}>
+                              {saasPlans[g.effectivePlan].name}
+                            </span>
+                            <button
+                              type="button"
+                              className="sa-mini-edit"
+                              title="Editar gimnasio"
+                              onClick={() => openGymEditor(g)}
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {!recentGyms.length && (
+                        <p className="muted">Todavía no hay gimnasios registrados.</p>
+                      )}
+                    </div>
+                  </section>
 
-                    <div className="sa-entity-foot">
-                      <div className="inline-actions" style={{ gap: 6 }}>
-                        <button
-                          type="button"
-                          className="button primary small"
-                          onClick={() => openUserEditor(u)}
-                        >
-                          <Edit3 size={14} /> Editar todo
-                        </button>
-                        {!u.emailVerified && (
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">DIRECTORIO</span>
+                        <h2>Últimos usuarios</h2>
+                      </div>
+                      <button
+                        type="button"
+                        className="sa-link-btn"
+                        onClick={() => switchTab('users')}
+                      >
+                        Ver todos ({data.kpis.totalUsers}) <ArrowUpRight size={14} />
+                      </button>
+                    </div>
+                    <div className="sa-compact-list">
+                      {recentUsers.map((u) => (
+                        <div key={u.id} className="sa-compact-row">
+                          <div className="sa-compact-left">
+                            <span className="sa-avatar-orb sm">{initials(u.name)}</span>
+                            <div className="sa-compact-info">
+                              <strong>{u.name}</strong>
+                              <small>{u.email}</small>
+                            </div>
+                          </div>
+                          <div className="sa-compact-right">
+                            <span className={`badge ${u.personalPlan === 'COACH' ? 'green' : ''}`}>
+                              {u.personalPlan === 'COACH' ? 'Plus' : 'Gratis'}
+                            </span>
+                            <button
+                              type="button"
+                              className="sa-mini-edit"
+                              title="Editar usuario"
+                              onClick={() => openUserEditor(u)}
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {!recentUsers.length && (
+                        <p className="muted">Todavía no hay usuarios registrados.</p>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              </>
+            )}
+
+            {/* ======================== TAB 2: GYMS ======================== */}
+            {tab === 'gyms' && (
+              <section className="sa-card">
+                <div className="sa-card-head">
+                  <div>
+                    <span className="eyebrow">CONTROL DE GIMNASIOS</span>
+                    <h2>Gimnasios y Dueños ({filteredGyms.length})</h2>
+                  </div>
+                  <button type="button" className="button secondary small" onClick={exportGymsCsv}>
+                    <Download size={15} /> Exportar Excel
+                  </button>
+                </div>
+
+                <div className="sa-toolbar">
+                  <label className="search" style={{ flex: '1 1 260px' }}>
+                    <Search size={16} />
+                    <input
+                      value={gymSearch}
+                      onChange={(e) => setGymSearch(e.target.value)}
+                      placeholder="Buscar gimnasio, slug, dueño o correo…"
+                    />
+                  </label>
+                  <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
+                    {(['ALL', 'FREE', 'LITE', 'BASIC', 'STANDARD', 'PREMIUM'] as const).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`athlete-chip ${gymPlanFilter === p ? 'active' : ''}`}
+                        onClick={() => setGymPlanFilter(p)}
+                      >
+                        {p === 'ALL' ? 'Todos' : saasPlans[p].name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sa-entity-grid">
+                  {filteredGyms.map((g) => (
+                    <article key={g.id} className="sa-entity-card">
+                      <div className="sa-entity-head">
+                        <div className="sa-entity-title">
+                          <span
+                            className="sa-color-dot"
+                            style={{ background: g.color || '#0e1014' }}
+                          />
+                          <div>
+                            <strong>{g.name}</strong>
+                            <small>
+                              <code>{g.publicId}</code> · /{g.slug}
+                            </small>
+                          </div>
+                        </div>
+                        <span className={`badge ${g.effectivePlan === 'FREE' ? '' : 'green'}`}>
+                          {saasPlans[g.effectivePlan].name}
+                        </span>
+                      </div>
+
+                      <div className="sa-entity-owner">
+                        <span>Dueño:</span>{' '}
+                        <strong>{g.owner?.name || 'Sin dueño asignado'}</strong>
+                        {g.owner?.email && <small> · {g.owner.email}</small>}
+                        {g.owner?.phoneNumber && <small> · {g.owner.phoneNumber}</small>}
+                      </div>
+
+                      <div className="sa-mini-stats">
+                        <div>
+                          <small>Sucursales</small>
+                          <strong>{g.counts.branches}</strong>
+                        </div>
+                        <div>
+                          <small>Socios</small>
+                          <strong>{g.counts.members}</strong>
+                        </div>
+                        <div>
+                          <small>Staff</small>
+                          <strong>{g.counts.staff}</strong>
+                        </div>
+                        <div>
+                          <small>Clases</small>
+                          <strong>{g.counts.groupClasses}</strong>
+                        </div>
+                      </div>
+
+                      <div className="sa-entity-foot">
+                        <small className="muted">
+                          {g.subscriptionExpiresAt
+                            ? `Vence: ${fmtDate(g.subscriptionExpiresAt)}`
+                            : g.effectivePlan === 'FREE'
+                              ? `Creado ${fmtDate(g.createdAt)}`
+                              : 'Sin vencimiento'}
+                        </small>
+                        <div className="inline-actions" style={{ gap: 6 }}>
                           <button
                             type="button"
-                            className="button secondary small"
-                            disabled={busy}
-                            onClick={() =>
-                              void runAction({ action: 'user.verifyEmail', userId: u.id })
-                            }
+                            className="button primary small"
+                            onClick={() => openGymEditor(g)}
                           >
-                            <MailCheck size={14} /> Verificar
+                            <Edit3 size={14} /> Editar todo
+                          </button>
+                          <button
+                            type="button"
+                            className="button secondary small sa-danger-soft"
+                            onClick={() => {
+                              setTrashConfirm({ kind: 'gym', id: g.id, name: g.name });
+                              setTrashReason('');
+                            }}
+                          >
+                            <Trash2 size={14} /> Papelera
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                  {!filteredGyms.length && (
+                    <p className="muted" style={{ padding: 20 }}>
+                      No se encontraron gimnasios con ese filtro.
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* ======================== TAB 3: USERS ======================== */}
+            {tab === 'users' && (
+              <section className="sa-card">
+                <div className="sa-card-head">
+                  <div>
+                    <span className="eyebrow">DIRECTORIO GLOBAL</span>
+                    <h2>Usuarios, Atletas y Dueños ({filteredUsers.length})</h2>
+                  </div>
+                  <button type="button" className="button secondary small" onClick={exportUsersCsv}>
+                    <Download size={15} /> Exportar Excel
+                  </button>
+                </div>
+
+                <div className="sa-toolbar">
+                  <label className="search" style={{ flex: '1 1 260px' }}>
+                    <Search size={16} />
+                    <input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Buscar por nombre, @usuario, correo, teléfono o ID…"
+                    />
+                  </label>
+                  <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
+                    {(
+                      [
+                        ['ALL', 'Todos'],
+                        ['PLUS', 'Gymia Plus'],
+                        ['STAFF', 'Dueños / Staff'],
+                        ['ATHLETES', 'Atletas'],
+                        ['ADMINS', 'Super Admins'],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`athlete-chip ${userFilter === k ? 'active' : ''}`}
+                        onClick={() => setUserFilter(k)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="sa-entity-grid">
+                  {filteredUsers.map((u) => (
+                    <article key={u.id} className="sa-entity-card">
+                      <div className="sa-entity-head">
+                        <div className="sa-entity-title">
+                          <span className="sa-avatar-orb">{initials(u.name)}</span>
+                          <div>
+                            <div className="inline-actions" style={{ gap: 6 }}>
+                              <strong>{u.name}</strong>
+                              {u.isSuperAdmin && (
+                                <span className="badge green">
+                                  <Crown size={11} /> Admin
+                                </span>
+                              )}
+                            </div>
+                            <small>
+                              {u.username ? `@${u.username} · ` : ''}
+                              <code>{u.publicId}</code>
+                            </small>
+                          </div>
+                        </div>
+                        <span className={`badge ${u.personalPlan === 'COACH' ? 'green' : ''}`}>
+                          {u.personalPlan === 'COACH' ? 'Gymia Plus' : 'Gratis'}
+                        </span>
+                      </div>
+
+                      <div className="sa-entity-owner">
+                        <strong>{u.email}</strong>
+                        {u.phoneNumber && <small> · {u.phoneNumber}</small>}
+                        <div className="inline-actions" style={{ gap: 6, marginTop: 6 }}>
+                          <span className={`badge ${u.emailVerified ? 'green' : 'amber'}`}>
+                            {u.emailVerified ? 'Correo verificado' : 'Correo pendiente'}
+                          </span>
+                          <small className="muted">Registro: {fmtDate(u.createdAt)}</small>
+                        </div>
+                      </div>
+
+                      {u.roles.length > 0 ? (
+                        <div className="sa-roles-box">
+                          {u.roles.map((r) => (
+                            <div key={r.accessId} className="sa-role-row">
+                              <span>{r.tenantName}</span>
+                              <select
+                                aria-label={`Rol en ${r.tenantName}`}
+                                value={r.role}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  void runAction({
+                                    action: 'access.setRole',
+                                    accessId: r.accessId,
+                                    role: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="OWNER">Dueño</option>
+                                <option value="RECEPTION">Recepción</option>
+                                <option value="TRAINER">Entrenador</option>
+                                <option value="CLIENT">Socio</option>
+                              </select>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <small className="muted">
+                          Atleta independiente{u.customGymName ? ` · ${u.customGymName}` : ''}
+                        </small>
+                      )}
+
+                      <div className="sa-entity-foot">
+                        <div className="inline-actions" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="button primary small"
+                            onClick={() => openUserEditor(u)}
+                          >
+                            <Edit3 size={14} /> Editar todo
+                          </button>
+                          {!u.emailVerified && (
+                            <button
+                              type="button"
+                              className="button secondary small"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction({ action: 'user.verifyEmail', userId: u.id })
+                              }
+                            >
+                              <MailCheck size={14} /> Verificar
+                            </button>
+                          )}
+                        </div>
+                        {u.id !== admin.id && (
+                          <button
+                            type="button"
+                            className="button secondary small sa-danger-soft"
+                            onClick={() => {
+                              setTrashConfirm({ kind: 'user', id: u.id, name: u.name });
+                              setTrashReason('');
+                            }}
+                          >
+                            <Trash2 size={14} /> Papelera
                           </button>
                         )}
                       </div>
-                      {u.id !== admin.id && (
-                        <button
-                          type="button"
-                          className="button secondary small sa-danger-soft"
-                          onClick={() => {
-                            setTrashConfirm({ kind: 'user', id: u.id, name: u.name });
-                            setTrashReason('');
-                          }}
-                        >
-                          <Trash2 size={14} /> Papelera
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
-                {!filteredUsers.length && (
-                  <p className="muted" style={{ padding: 20 }}>
-                    No se encontraron usuarios con ese filtro.
-                  </p>
-                )}
-              </div>
-            </section>
-          )}
-
-          {/* ======================== TAB 4: BILLING & LEADS ======================== */}
-          {tab === 'billing' && (
-            <div className="stack">
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">SUSCRIPCIONES SAAS</span>
-                    <h2>Gimnasios ({data.saasSubscriptions.length})</h2>
-                  </div>
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Gimnasio</th>
-                        <th>Plan</th>
-                        <th>Ciclo / Monto</th>
-                        <th>Vigencia</th>
-                        <th>Estado (editable)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.saasSubscriptions.map((s) => (
-                        <tr key={s.id}>
-                          <td>
-                            <strong>{s.tenantName}</strong>
-                            <small style={{ display: 'block' }}>
-                              <code>{s.tenantPublicId}</code>
-                            </small>
-                          </td>
-                          <td>{s.plan}</td>
-                          <td>
-                            {money(s.amountCents)} ·{' '}
-                            {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
-                          </td>
-                          <td>{fmtDate(s.currentPeriodEnd)}</td>
-                          <td>
-                            <select
-                              value={s.status}
-                              disabled={busy}
-                              onChange={(e) =>
-                                void runAction({
-                                  action: 'subscription.update',
-                                  kind: 'SAAS',
-                                  id: s.id,
-                                  status: e.target.value,
-                                })
-                              }
-                            >
-                              <option value="ACTIVE">ACTIVE</option>
-                              <option value="PAUSED">PAUSED</option>
-                              <option value="PAST_DUE">PAST_DUE</option>
-                              <option value="CANCELLED">CANCELLED</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
-                      {!data.saasSubscriptions.length && (
-                        <tr>
-                          <td colSpan={5} style={{ textAlign: 'center', padding: 20 }}>
-                            Aún no hay suscripciones SaaS registradas.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">GYMIA PLUS PERSONAL</span>
-                    <h2>Suscripciones de usuarios ({data.athleteSubscriptions.length})</h2>
-                  </div>
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Usuario</th>
-                        <th>Ciclo / Monto</th>
-                        <th>Vigencia</th>
-                        <th>Estado (editable)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.athleteSubscriptions.map((s) => (
-                        <tr key={s.id}>
-                          <td>
-                            <strong>{s.userName}</strong>
-                            <small style={{ display: 'block' }}>
-                              {s.userEmail} {s.username ? `· @${s.username}` : ''}
-                            </small>
-                          </td>
-                          <td>
-                            {s.amountCents === 0 ? 'Cortesía Admin' : money(s.amountCents)} ·{' '}
-                            {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
-                          </td>
-                          <td>{fmtDate(s.currentPeriodEnd)}</td>
-                          <td>
-                            <select
-                              value={s.status}
-                              disabled={busy}
-                              onChange={(e) =>
-                                void runAction({
-                                  action: 'subscription.update',
-                                  kind: 'PLUS',
-                                  id: s.id,
-                                  status: e.target.value,
-                                })
-                              }
-                            >
-                              <option value="ACTIVE">ACTIVE</option>
-                              <option value="PAST_DUE">PAST_DUE</option>
-                              <option value="CANCELLED">CANCELLED</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
-                      {!data.athleteSubscriptions.length && (
-                        <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
-                            Aún no hay suscripciones Gymia Plus registradas.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">LEADS DE NUTRIÓLOGO HUMANO</span>
-                    <h2>Solicitudes recibidas ({data.nutritionistRequests.length})</h2>
-                  </div>
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Usuario</th>
-                        <th>Objetivo / Mensaje</th>
-                        <th>Fecha</th>
-                        <th>Estado</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.nutritionistRequests.map((r) => (
-                        <tr key={r.id}>
-                          <td>
-                            <strong>{r.userName}</strong>
-                            <small style={{ display: 'block' }}>{r.userEmail}</small>
-                            {r.userPhone && <small>{r.userPhone}</small>}
-                          </td>
-                          <td>
-                            <strong>{r.goal}</strong>
-                            <small style={{ display: 'block' }}>{r.message}</small>
-                          </td>
-                          <td>{fmtDate(r.createdAt)}</td>
-                          <td>
-                            <select
-                              value={r.status}
-                              disabled={busy}
-                              onChange={(e) =>
-                                void runAction({
-                                  action: 'nutritionist.setStatus',
-                                  id: r.id,
-                                  status: e.target.value,
-                                })
-                              }
-                            >
-                              <option value="PENDING">Pendiente</option>
-                              <option value="CONTACTED">Contactado</option>
-                              <option value="CLOSED">Cerrado</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
-                      {!data.nutritionistRequests.length && (
-                        <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
-                            Sin solicitudes de nutriólogo por ahora.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
-          )}
-
-          {/* ======================== TAB 5: 30-DAY TRASH ======================== */}
-          {tab === 'trash' && (
-            <div className="stack">
-              <section className="panel sa-trash-banner">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">PAPELERA DE SEGURIDAD · RETENCIÓN 30 DÍAS</span>
-                    <h2>Elementos eliminados ({data.kpis.trashCount})</h2>
-                    <p className="muted">
-                      Al enviar un usuario, dueño o gimnasio a la papelera se suspende su acceso de
-                      inmediato, pero todos sus datos se conservan durante{' '}
-                      <strong>30 días</strong> por si necesitas restaurarlos. Pasados 30 días se
-                      eliminan automáticamente.
+                    </article>
+                  ))}
+                  {!filteredUsers.length && (
+                    <p className="muted" style={{ padding: 20 }}>
+                      No se encontraron usuarios con ese filtro.
                     </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="button secondary small"
-                    disabled={busy}
-                    onClick={() => void runAction({ action: 'trash.purgeExpired' })}
-                  >
-                    <Trash2 size={15} /> Limpiar vencidos (+30 días)
-                  </button>
+                  )}
                 </div>
               </section>
+            )}
 
-              <div className="personal-grid">
-                {/* Trashed Gyms */}
-                <section className="panel">
-                  <div className="panel-heading">
+            {/* ======================== TAB 4: BILLING & LEADS ======================== */}
+            {tab === 'billing' && (
+              <div className="stack">
+                <section className="sa-card">
+                  <div className="sa-card-head">
                     <div>
-                      <span className="eyebrow">GIMNASIOS EN PAPELERA</span>
-                      <h2>Gimnasios ({data.trash.gyms.length})</h2>
+                      <span className="eyebrow">SUSCRIPCIONES SAAS</span>
+                      <h2>Gimnasios ({data.saasSubscriptions.length})</h2>
                     </div>
                   </div>
-                  {data.trash.gyms.length ? (
-                    <div className="stack">
-                      {data.trash.gyms.map((g) => (
-                        <article key={g.id} className="sa-trash-item">
-                          <div>
-                            <div className="inline-actions" style={{ gap: 8 }}>
-                              <strong>{g.name}</strong>
-                              <span className="badge amber">
-                                Se borra en {g.daysRemaining} día(s)
-                              </span>
-                            </div>
-                            <small style={{ display: 'block' }} className="muted">
-                              <code>{g.publicId}</code> · /{g.slug} · {g.membersCount} socios
-                            </small>
-                            {g.deletedReason && (
-                              <small style={{ display: 'block', marginTop: 4 }}>
-                                Motivo: {g.deletedReason}
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Gimnasio</th>
+                          <th>Plan</th>
+                          <th>Ciclo / Monto</th>
+                          <th>Vigencia</th>
+                          <th>Estado (editable)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.saasSubscriptions.map((s) => (
+                          <tr key={s.id}>
+                            <td>
+                              <strong>{s.tenantName}</strong>
+                              <small style={{ display: 'block' }}>
+                                <code>{s.tenantPublicId}</code>
                               </small>
-                            )}
-                          </div>
-                          <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
-                            <button
-                              type="button"
-                              className="button primary small"
-                              disabled={busy}
-                              onClick={() =>
-                                void runAction({ action: 'gym.restore', tenantId: g.id })
-                              }
-                            >
-                              <RotateCcw size={14} /> Restaurar
-                            </button>
-                            <button
-                              type="button"
-                              className="button secondary small sa-danger-soft"
-                              disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `¿Eliminar DEFINITIVAMENTE el gimnasio "${g.name}" y todos sus registros? Esta acción no se puede deshacer.`,
-                                  )
-                                ) {
-                                  void runAction({ action: 'gym.purge', tenantId: g.id });
+                            </td>
+                            <td>{s.plan}</td>
+                            <td>
+                              {money(s.amountCents)} ·{' '}
+                              {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
+                            </td>
+                            <td>{fmtDate(s.currentPeriodEnd)}</td>
+                            <td>
+                              <select
+                                value={s.status}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  void runAction({
+                                    action: 'subscription.update',
+                                    kind: 'SAAS',
+                                    id: s.id,
+                                    status: e.target.value,
+                                  })
                                 }
-                              }}
-                            >
-                              <Trash2 size={14} /> Borrar definitivo
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="muted">No hay gimnasios en la papelera.</p>
-                  )}
+                              >
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="PAUSED">PAUSED</option>
+                                <option value="PAST_DUE">PAST_DUE</option>
+                                <option value="CANCELLED">CANCELLED</option>
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                        {!data.saasSubscriptions.length && (
+                          <tr>
+                            <td colSpan={5} style={{ textAlign: 'center', padding: 20 }}>
+                              Aún no hay suscripciones SaaS registradas.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
 
-                {/* Trashed Users */}
-                <section className="panel">
-                  <div className="panel-heading">
+                <section className="sa-card">
+                  <div className="sa-card-head">
                     <div>
-                      <span className="eyebrow">USUARIOS Y DUEÑOS EN PAPELERA</span>
-                      <h2>Usuarios ({data.trash.users.length})</h2>
+                      <span className="eyebrow">GYMIA PLUS PERSONAL</span>
+                      <h2>Suscripciones de usuarios ({data.athleteSubscriptions.length})</h2>
                     </div>
                   </div>
-                  {data.trash.users.length ? (
-                    <div className="stack">
-                      {data.trash.users.map((u) => (
-                        <article key={u.id} className="sa-trash-item">
-                          <div>
-                            <div className="inline-actions" style={{ gap: 8 }}>
-                              <strong>{u.name}</strong>
-                              <span className="badge amber">
-                                Se borra en {u.daysRemaining} día(s)
-                              </span>
-                            </div>
-                            <small style={{ display: 'block' }} className="muted">
-                              {u.email} {u.username ? `· @${u.username}` : ''} ·{' '}
-                              <code>{u.publicId}</code>
-                            </small>
-                            {u.deletedReason && (
-                              <small style={{ display: 'block', marginTop: 4 }}>
-                                Motivo: {u.deletedReason}
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Usuario</th>
+                          <th>Ciclo / Monto</th>
+                          <th>Vigencia</th>
+                          <th>Estado (editable)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.athleteSubscriptions.map((s) => (
+                          <tr key={s.id}>
+                            <td>
+                              <strong>{s.userName}</strong>
+                              <small style={{ display: 'block' }}>
+                                {s.userEmail} {s.username ? `· @${s.username}` : ''}
                               </small>
-                            )}
-                          </div>
-                          <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
-                            <button
-                              type="button"
-                              className="button primary small"
-                              disabled={busy}
-                              onClick={() =>
-                                void runAction({ action: 'user.restore', userId: u.id })
-                              }
-                            >
-                              <RotateCcw size={14} /> Restaurar
-                            </button>
-                            <button
-                              type="button"
-                              className="button secondary small sa-danger-soft"
-                              disabled={busy}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `¿Eliminar DEFINITIVAMENTE la cuenta de "${u.name}"? Esta acción no se puede deshacer.`,
-                                  )
-                                ) {
-                                  void runAction({ action: 'user.purge', userId: u.id });
+                            </td>
+                            <td>
+                              {s.amountCents === 0 ? 'Cortesía Admin' : money(s.amountCents)} ·{' '}
+                              {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
+                            </td>
+                            <td>{fmtDate(s.currentPeriodEnd)}</td>
+                            <td>
+                              <select
+                                value={s.status}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  void runAction({
+                                    action: 'subscription.update',
+                                    kind: 'PLUS',
+                                    id: s.id,
+                                    status: e.target.value,
+                                  })
                                 }
-                              }}
-                            >
-                              <Trash2 size={14} /> Borrar definitivo
-                            </button>
-                          </div>
-                        </article>
-                      ))}
+                              >
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="PAST_DUE">PAST_DUE</option>
+                                <option value="CANCELLED">CANCELLED</option>
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                        {!data.athleteSubscriptions.length && (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
+                              Aún no hay suscripciones Gymia Plus registradas.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <section className="sa-card">
+                  <div className="sa-card-head">
+                    <div>
+                      <span className="eyebrow">LEADS DE NUTRIÓLOGO HUMANO</span>
+                      <h2>Solicitudes recibidas ({data.nutritionistRequests.length})</h2>
                     </div>
-                  ) : (
-                    <p className="muted">No hay usuarios en la papelera.</p>
-                  )}
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Usuario</th>
+                          <th>Objetivo / Mensaje</th>
+                          <th>Fecha</th>
+                          <th>Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.nutritionistRequests.map((r) => (
+                          <tr key={r.id}>
+                            <td>
+                              <strong>{r.userName}</strong>
+                              <small style={{ display: 'block' }}>{r.userEmail}</small>
+                              {r.userPhone && <small>{r.userPhone}</small>}
+                            </td>
+                            <td>
+                              <strong>{r.goal}</strong>
+                              <small style={{ display: 'block' }}>{r.message}</small>
+                            </td>
+                            <td>{fmtDate(r.createdAt)}</td>
+                            <td>
+                              <select
+                                value={r.status}
+                                disabled={busy}
+                                onChange={(e) =>
+                                  void runAction({
+                                    action: 'nutritionist.setStatus',
+                                    id: r.id,
+                                    status: e.target.value,
+                                  })
+                                }
+                              >
+                                <option value="PENDING">Pendiente</option>
+                                <option value="CONTACTED">Contactado</option>
+                                <option value="CLOSED">Cerrado</option>
+                              </select>
+                            </td>
+                          </tr>
+                        ))}
+                        {!data.nutritionistRequests.length && (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
+                              Sin solicitudes de nutriólogo por ahora.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </section>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* ======================== TAB 6: AUDIT & LEGAL ======================== */}
-          {tab === 'activity' && (
-            <div className="personal-grid">
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">BITÁCORA GLOBAL</span>
-                    <h2>Últimas acciones</h2>
+            {/* ======================== TAB 5: 30-DAY TRASH ======================== */}
+            {tab === 'trash' && (
+              <div className="stack">
+                <section className="sa-card sa-trash-banner">
+                  <div className="sa-card-head">
+                    <div>
+                      <span className="eyebrow">PAPELERA DE SEGURIDAD · RETENCIÓN 30 DÍAS</span>
+                      <h2>Elementos eliminados ({data.kpis.trashCount})</h2>
+                      <p className="muted" style={{ marginTop: 4, maxWidth: 680 }}>
+                        Al enviar un usuario, dueño o gimnasio a la papelera se suspende su acceso
+                        de inmediato, pero todos sus datos se conservan durante{' '}
+                        <strong>30 días</strong> por si necesitas restaurarlos. Pasados 30 días se
+                        eliminan automáticamente.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={busy}
+                      onClick={() => void runAction({ action: 'trash.purgeExpired' })}
+                    >
+                      <Trash2 size={15} /> Limpiar vencidos (+30 días)
+                    </button>
                   </div>
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Gimnasio</th>
-                        <th>Acción</th>
-                        <th>Fecha</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.recentAuditLogs.map((l) => (
-                        <tr key={l.id}>
-                          <td>{l.tenantName}</td>
-                          <td>
-                            <code>{l.action}</code>
-                          </td>
-                          <td>{fmtDate(l.createdAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                </section>
 
-              <section className="panel">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">CONSENTIMIENTOS LEGALES</span>
-                    <h2>Aceptaciones de contratos</h2>
-                  </div>
+                <div className="sa-split-grid">
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">GIMNASIOS EN PAPELERA</span>
+                        <h2>Gimnasios ({data.trash.gyms.length})</h2>
+                      </div>
+                    </div>
+                    {data.trash.gyms.length ? (
+                      <div className="stack">
+                        {data.trash.gyms.map((g) => (
+                          <article key={g.id} className="sa-trash-item">
+                            <div>
+                              <div className="inline-actions" style={{ gap: 8 }}>
+                                <strong>{g.name}</strong>
+                                <span className="badge amber">
+                                  Se borra en {g.daysRemaining} día(s)
+                                </span>
+                              </div>
+                              <small style={{ display: 'block' }} className="muted">
+                                <code>{g.publicId}</code> · /{g.slug} · {g.membersCount} socios
+                              </small>
+                              {g.deletedReason && (
+                                <small style={{ display: 'block', marginTop: 4 }}>
+                                  Motivo: {g.deletedReason}
+                                </small>
+                              )}
+                            </div>
+                            <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
+                              <button
+                                type="button"
+                                className="button primary small"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runAction({ action: 'gym.restore', tenantId: g.id })
+                                }
+                              >
+                                <RotateCcw size={14} /> Restaurar
+                              </button>
+                              <button
+                                type="button"
+                                className="button secondary small sa-danger-soft"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `¿Eliminar DEFINITIVAMENTE el gimnasio "${g.name}" y todos sus registros? Esta acción no se puede deshacer.`,
+                                    )
+                                  ) {
+                                    void runAction({ action: 'gym.purge', tenantId: g.id });
+                                  }
+                                }}
+                              >
+                                <Trash2 size={14} /> Borrar definitivo
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted">No hay gimnasios en la papelera.</p>
+                    )}
+                  </section>
+
+                  <section className="sa-card">
+                    <div className="sa-card-head">
+                      <div>
+                        <span className="eyebrow">USUARIOS Y DUEÑOS EN PAPELERA</span>
+                        <h2>Usuarios ({data.trash.users.length})</h2>
+                      </div>
+                    </div>
+                    {data.trash.users.length ? (
+                      <div className="stack">
+                        {data.trash.users.map((u) => (
+                          <article key={u.id} className="sa-trash-item">
+                            <div>
+                              <div className="inline-actions" style={{ gap: 8 }}>
+                                <strong>{u.name}</strong>
+                                <span className="badge amber">
+                                  Se borra en {u.daysRemaining} día(s)
+                                </span>
+                              </div>
+                              <small style={{ display: 'block' }} className="muted">
+                                {u.email} {u.username ? `· @${u.username}` : ''} ·{' '}
+                                <code>{u.publicId}</code>
+                              </small>
+                              {u.deletedReason && (
+                                <small style={{ display: 'block', marginTop: 4 }}>
+                                  Motivo: {u.deletedReason}
+                                </small>
+                              )}
+                            </div>
+                            <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
+                              <button
+                                type="button"
+                                className="button primary small"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runAction({ action: 'user.restore', userId: u.id })
+                                }
+                              >
+                                <RotateCcw size={14} /> Restaurar
+                              </button>
+                              <button
+                                type="button"
+                                className="button secondary small sa-danger-soft"
+                                disabled={busy}
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `¿Eliminar DEFINITIVAMENTE la cuenta de "${u.name}"? Esta acción no se puede deshacer.`,
+                                    )
+                                  ) {
+                                    void runAction({ action: 'user.purge', userId: u.id });
+                                  }
+                                }}
+                              >
+                                <Trash2 size={14} /> Borrar definitivo
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="muted">No hay usuarios en la papelera.</p>
+                    )}
+                  </section>
                 </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Flujo / Plan</th>
-                        <th>Monto</th>
-                        <th>Documento</th>
-                        <th>Fecha</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.recentLegalAcceptances.map((a) => (
-                        <tr key={a.id}>
-                          <td>
-                            <strong>{a.plan}</strong>
-                            <small style={{ display: 'block' }}>{a.flow}</small>
-                          </td>
-                          <td>
-                            {money(a.amountCents)} (
-                            {a.billingInterval === 'ANNUAL' ? 'Anual' : 'Mes'})
-                          </td>
-                          <td>
-                            <code>{a.documentVersion}</code>
-                          </td>
-                          <td>{fmtDate(a.acceptedAt)}</td>
-                        </tr>
-                      ))}
-                      {!data.recentLegalAcceptances.length && (
+              </div>
+            )}
+
+            {/* ======================== TAB 6: AUDIT & LEGAL ======================== */}
+            {tab === 'activity' && (
+              <div className="sa-split-grid">
+                <section className="sa-card">
+                  <div className="sa-card-head">
+                    <div>
+                      <span className="eyebrow">BITÁCORA GLOBAL</span>
+                      <h2>Últimas acciones</h2>
+                    </div>
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
                         <tr>
-                          <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
-                            Sin aceptaciones registradas todavía.
-                          </td>
+                          <th>Gimnasio</th>
+                          <th>Acción</th>
+                          <th>Fecha</th>
                         </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
-          )}
-        </div>
-      </main>
+                      </thead>
+                      <tbody>
+                        {data.recentAuditLogs.map((l) => (
+                          <tr key={l.id}>
+                            <td>{l.tenantName}</td>
+                            <td>
+                              <code>{l.action}</code>
+                            </td>
+                            <td>{fmtDate(l.createdAt)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
 
-      {/* Mobile Floating Dock */}
-      <nav className="ios-floating-dock" aria-label="Menú inferior Super Admin">
-        {navItems.slice(0, 5).map((item) => {
+                <section className="sa-card">
+                  <div className="sa-card-head">
+                    <div>
+                      <span className="eyebrow">CONSENTIMIENTOS LEGALES</span>
+                      <h2>Aceptaciones de contratos</h2>
+                    </div>
+                  </div>
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Flujo / Plan</th>
+                          <th>Monto</th>
+                          <th>Documento</th>
+                          <th>Fecha</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.recentLegalAcceptances.map((a) => (
+                          <tr key={a.id}>
+                            <td>
+                              <strong>{a.plan}</strong>
+                              <small style={{ display: 'block' }}>{a.flow}</small>
+                            </td>
+                            <td>
+                              {money(a.amountCents)} (
+                              {a.billingInterval === 'ANNUAL' ? 'Anual' : 'Mes'})
+                            </td>
+                            <td>
+                              <code>{a.documentVersion}</code>
+                            </td>
+                            <td>{fmtDate(a.acceptedAt)}</td>
+                          </tr>
+                        ))}
+                        {!data.recentLegalAcceptances.length && (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', padding: 20 }}>
+                              Sin aceptaciones registradas todavía.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              </div>
+            )}
+          </div>
+        </main>
+      </div>
+
+      {/* ==================== MOBILE / TABLET FLOATING DOCK ==================== */}
+      <nav className="sa-mobile-dock" aria-label="Menú inferior Super Admin">
+        {allNavItems.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
               type="button"
               className={tab === item.id ? 'active' : ''}
-              onClick={() => setTab(item.id)}
+              onClick={() => switchTab(item.id)}
             >
-              <Icon size={19} />
-              <span>{item.label}</span>
+              <Icon size={18} />
+              <span>{item.shortLabel}</span>
             </button>
           );
         })}
