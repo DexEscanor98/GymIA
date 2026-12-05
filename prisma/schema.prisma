@@ -488,7 +488,7 @@ model AthleteProfile {
   medicalConditions String @default("")
   emergencyContactName String @default("")
   emergencyContactPhone String @default("")
-  experienceLevel String @default("INTERMEDIATE")
+  experienceLevel String @default("Intermedio")
   customGymName String @default("")
   customGymRenewalDate DateTime?
   customGymPassCode String @default("")

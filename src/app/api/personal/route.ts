@@ -338,6 +338,38 @@ export async function GET() {
         )
       : [];
 
+    // Load real gym check-ins/outs (Visit records) across all gyms linked to this user
+    const userMemberships = await db.member.findMany({
+      where: { userId: session.user.id },
+      select: { id: true, tenantId: true, tenant: { select: { name: true } } },
+    });
+    const rawGymVisits = userMemberships.length
+      ? await db.visit.findMany({
+          where: { memberId: { in: userMemberships.map((m) => m.id) } },
+          orderBy: { enteredAt: 'desc' },
+          take: 60,
+        })
+      : [];
+    const visitBranchIds = Array.from(new Set(rawGymVisits.map((v) => v.branchId)));
+    const visitBranches = visitBranchIds.length
+      ? await db.branch.findMany({
+          where: { id: { in: visitBranchIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const tenantNameByMember = new Map(userMemberships.map((m) => [m.id, m.tenant.name]));
+    const branchNameById = new Map(visitBranches.map((b) => [b.id, b.name]));
+    const gymVisits = rawGymVisits.map((v) => ({
+      id: v.id,
+      gymName: tenantNameByMember.get(v.memberId) || 'Mi gimnasio',
+      branchName: branchNameById.get(v.branchId) || '',
+      enteredAt: v.enteredAt,
+      exitedAt: v.exitedAt,
+      durationMinutes: v.exitedAt
+        ? Math.max(1, Math.round((v.exitedAt.getTime() - v.enteredAt.getTime()) / 60_000))
+        : null,
+    }));
+
     const freshProfile =
       profile.personalPlan === 'COACH' &&
       (!subscription ||
@@ -369,6 +401,7 @@ export async function GET() {
       workouts,
       meals,
       checkins,
+      gymVisits,
       weightLogs,
       messages,
       requests,
@@ -473,9 +506,16 @@ export async function POST(request: Request) {
     }
 
     if (body.action === 'account.update') {
+      const normalizeLevel = (raw?: string) => {
+        if (!raw) return undefined;
+        if (raw === 'BEGINNER' || raw === 'Principiante') return 'Principiante';
+        if (raw === 'ADVANCED' || raw === 'Avanzado') return 'Avanzado';
+        return 'Intermedio';
+      };
       const d = z
         .object({
           name: z.string().trim().min(2).max(100),
+          email: z.string().trim().email('Escribe un correo electrónico válido.').max(160).optional(),
           phoneNumber: z.string().trim().max(25).optional().default(''),
           birthDate: z
             .preprocess(
@@ -489,7 +529,7 @@ export async function POST(request: Request) {
           medicalConditions: z.string().trim().max(800).optional().default(''),
           emergencyContactName: z.string().trim().max(100).optional().default(''),
           emergencyContactPhone: z.string().trim().max(25).optional().default(''),
-          experienceLevel: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']).optional(),
+          experienceLevel: z.string().trim().max(30).optional(),
         })
         .parse(body);
 
@@ -498,14 +538,44 @@ export async function POST(request: Request) {
         throw new AppError('Escribe un teléfono válido (ej. +52 55 1234 5678).');
       }
 
-      await db.user.update({
-        where: { id: user.id },
-        data: {
-          name: d.name,
-          phoneNumber: cleanPhone,
-        },
-      });
+      const cleanEmail = d.email ? d.email.toLowerCase() : user.email;
+      const emailChanged = cleanEmail !== user.email.toLowerCase();
+      if (emailChanged) {
+        const clash = await db.user.findFirst({
+          where: { email: { equals: cleanEmail, mode: 'insensitive' }, id: { not: user.id } },
+          select: { id: true },
+        });
+        ensure(!clash, 'Ese correo electrónico ya está registrado en otra cuenta.', 409);
+      }
 
+      try {
+        await db.user.update({
+          where: { id: user.id },
+          data: {
+            name: d.name,
+            email: cleanEmail,
+            ...(emailChanged ? { emailVerified: false } : {}),
+            phoneNumber: cleanPhone,
+          },
+        });
+        if (emailChanged || d.name !== user.name || cleanPhone !== user.phoneNumber) {
+          await db.member.updateMany({
+            where: { userId: user.id },
+            data: {
+              name: d.name,
+              email: cleanEmail,
+              ...(cleanPhone ? { phone: cleanPhone } : {}),
+            },
+          });
+        }
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new AppError('Ese correo electrónico ya está registrado en otra cuenta.', 409);
+        }
+        throw err;
+      }
+
+      const normalizedLevel = normalizeLevel(d.experienceLevel);
       const updatedProfile = await db.athleteProfile.update({
         where: { id: profile.id },
         data: {
@@ -516,10 +586,15 @@ export async function POST(request: Request) {
           medicalConditions: d.medicalConditions,
           emergencyContactName: d.emergencyContactName,
           emergencyContactPhone: d.emergencyContactPhone,
-          ...(d.experienceLevel ? { experienceLevel: d.experienceLevel } : {}),
+          ...(normalizedLevel ? { experienceLevel: normalizedLevel } : {}),
         },
       });
-      return json({ profile: updatedProfile, message: 'Datos personales y ficha médica guardados.' });
+      return json({
+        profile: updatedProfile,
+        message: emailChanged
+          ? 'Datos y nuevo correo guardados. Usa tu nuevo correo en el próximo inicio de sesión.'
+          : 'Datos personales y ficha médica guardados.',
+      });
     }
 
     if (body.action === 'water.add') {
@@ -916,6 +991,154 @@ export async function POST(request: Request) {
           data: { profileId: profile.id, question: d.question, answer },
         }),
       );
+    }
+
+    if (body.action === 'coach.generateRoutine') {
+      const d = z
+        .object({
+          focus: z.enum(['general', 'grasa', 'musculo', 'pierna', 'torso']).optional().default('general'),
+        })
+        .parse(body);
+
+      if (profile.personalPlan === 'FREE') {
+        ensure(
+          (await db.athleteRoutine.count({ where: { profileId: profile.id } })) < 4,
+          'El plan Gratis permite hasta 4 rutinas. Borra una en Mis rutinas o mejora a Gymia Plus.',
+        );
+      }
+
+      const level = profile.experienceLevel || 'Intermedio';
+      const baseSets = level === 'Principiante' ? 3 : level === 'Avanzado' ? 4 : 3;
+      const healthNote = profile.medicalConditions
+        ? `Nota de cuidado (${profile.medicalConditions}): prioriza técnica sin dolor y movimientos controlados.`
+        : 'Calentamiento: 5 min de movilidad articular antes de iniciar.';
+
+      const blueprints = {
+        general: {
+          title: `Coach GymIA · Cuerpo completo (${level})`,
+          exercises: [
+            { name: 'Sentadilla controlada', sets: baseSets, reps: '10-12', weightKg: null, restSeconds: 90 },
+            { name: 'Press de pecho con mancuernas', sets: baseSets, reps: '10-12', weightKg: null, restSeconds: 90 },
+            { name: 'Remo en polea o mancuerna', sets: baseSets, reps: '10-12', weightKg: null, restSeconds: 90 },
+            { name: 'Press de hombro sentado', sets: baseSets, reps: '10', weightKg: null, restSeconds: 75 },
+            { name: 'Plancha abdominal', sets: 3, reps: '40s', weightKg: null, restSeconds: 60 },
+          ],
+        },
+        grasa: {
+          title: `Coach GymIA · Quema de grasa y condición`,
+          exercises: [
+            { name: 'Sentadilla goblet', sets: baseSets, reps: '12-15', weightKg: null, restSeconds: 60 },
+            { name: 'Remo con mancuerna', sets: baseSets, reps: '12-15', weightKg: null, restSeconds: 60 },
+            { name: 'Zancadas alternas', sets: baseSets, reps: '12 c/u', weightKg: null, restSeconds: 60 },
+            { name: 'Flexiones o press inclinado', sets: baseSets, reps: '12-15', weightKg: null, restSeconds: 60 },
+            { name: 'Caminata inclinada o bici', sets: 1, reps: '20 min', weightKg: null, restSeconds: 0 },
+          ],
+        },
+        musculo: {
+          title: `Coach GymIA · Hipertrofia (${profile.goal})`,
+          exercises: [
+            { name: 'Press banca o máquina de pecho', sets: 4, reps: '8-10', weightKg: null, restSeconds: 120 },
+            { name: 'Jalón al pecho', sets: 4, reps: '8-10', weightKg: null, restSeconds: 120 },
+            { name: 'Prensa de pierna', sets: 4, reps: '10-12', weightKg: null, restSeconds: 120 },
+            { name: 'Elevaciones laterales', sets: 3, reps: '12-15', weightKg: null, restSeconds: 60 },
+            { name: 'Curl bíceps + tríceps polea', sets: 3, reps: '12', weightKg: null, restSeconds: 60 },
+          ],
+        },
+        pierna: {
+          title: 'Coach GymIA · Pierna y Glúteo',
+          exercises: [
+            { name: 'Hip thrust / puente glúteo', sets: 4, reps: '10-12', weightKg: null, restSeconds: 120 },
+            { name: 'Peso muerto rumano', sets: baseSets, reps: '8-10', weightKg: null, restSeconds: 120 },
+            { name: 'Prensa inclinada', sets: baseSets, reps: '12', weightKg: null, restSeconds: 90 },
+            { name: 'Curl femoral sentado', sets: 3, reps: '12-15', weightKg: null, restSeconds: 75 },
+            { name: 'Pantorrilla de pie', sets: 4, reps: '15', weightKg: null, restSeconds: 60 },
+          ],
+        },
+        torso: {
+          title: 'Coach GymIA · Torso Completo',
+          exercises: [
+            { name: 'Press inclinado mancuernas', sets: 4, reps: '8-10', weightKg: null, restSeconds: 90 },
+            { name: 'Remo en máquina', sets: 4, reps: '10-12', weightKg: null, restSeconds: 90 },
+            { name: 'Press militar hombro', sets: baseSets, reps: '8-10', weightKg: null, restSeconds: 90 },
+            { name: 'Jalón agarre neutro', sets: baseSets, reps: '10-12', weightKg: null, restSeconds: 90 },
+            { name: 'Face pull', sets: 3, reps: '15', weightKg: null, restSeconds: 60 },
+          ],
+        },
+      };
+
+      const picked = blueprints[d.focus];
+      const details = `${healthNote}\n\n${picked.exercises
+        .map((ex) => `• ${ex.name}: ${ex.sets} × ${ex.reps} (descanso ${ex.restSeconds}s)`)
+        .join('\n')}`;
+
+      const routine = await db.athleteRoutine.create({
+        data: {
+          profileId: profile.id,
+          title: picked.title,
+          details,
+          exercises: picked.exercises,
+        },
+      });
+      await db.coachMessage.create({
+        data: {
+          profileId: profile.id,
+          question: `Generar rutina: ${picked.title}`,
+          answer: `Listo, guardé "${picked.title}" directamente en Mis rutinas.\n${healthNote}`,
+        },
+      });
+      return json({
+        routine,
+        message: `¡Rutina "${picked.title}" creada y guardada en Mis rutinas!`,
+      });
+    }
+
+    if (body.action === 'coach.generateDiet') {
+      const kg = profile.weightKg ?? 72;
+      const isCut = /bajar|defin|perder|grasa|cortar/i.test(profile.goal);
+      const isBulk = /subir|volumen|masa|m[uú]sculo|ganar/i.test(profile.goal);
+      const maintenance = Math.round(kg * 31);
+      const cal = isCut ? Math.max(1400, maintenance - 350) : isBulk ? maintenance + 300 : maintenance;
+      const prot = Math.round(kg * (isCut ? 2.0 : 1.8));
+      const fat = Math.round(kg * 0.85);
+      const carbs = Math.max(80, Math.round((cal - prot * 4 - fat * 9) / 4));
+      const allergyNote = profile.allergies
+        ? `⚠️ Alergias registradas (${profile.allergies}): sustituye cualquier ingrediente relacionado.`
+        : 'Tip: bebe agua suficiente durante todo el día y ajusta porciones según tu saciedad.';
+
+      const dietPlanText = [
+        `PLAN ESTIMADO GYMIA · Objetivo: ${profile.goal}`,
+        `Meta orientativa: ~${cal} kcal · ${prot}g proteína · ${carbs}g carbos · ${fat}g grasas`,
+        allergyNote,
+        '',
+        '• DESAYUNO: 2–3 huevos revueltos o yogur griego + 1/2 taza de avena o 2 tortillas de maíz + 1 fruta mediana.',
+        '• COMIDA: 150 g de pechuga de pollo, pescado o res magra + 1 taza de arroz o frijoles + ensalada verde + 1/2 aguacate.',
+        '• SNACK / PRE-ENTRENO: 1 plátano + 1 scoop de proteína o 1 puño de almendras.',
+        '• CENA: 1 lata de atún en agua o queso panela / pollo a la plancha + 2 tostadas horneadas o verduras asadas.',
+        '',
+        '* Plan orientativo general. Para necesidades clínicas consulta a un nutriólogo.',
+      ].join('\n');
+
+      const updated = await db.athleteProfile.update({
+        where: { id: profile.id },
+        data: {
+          dietPlan: dietPlanText,
+          dailyCalories: cal,
+          proteinGrams: prot,
+          carbsGrams: carbs,
+          fatGrams: fat,
+        },
+      });
+      await db.coachMessage.create({
+        data: {
+          profileId: profile.id,
+          question: 'Generar mi plan de alimentación',
+          answer: `Guardé tu plan de alimentación estimado (${cal} kcal · ${prot}g proteína) directo en "Mi plan de alimentación" aquí en Nutrición.`,
+        },
+      });
+      return json({
+        profile: updated,
+        message: '¡Plan de alimentación y metas estimadas guardados en Nutrición!',
+      });
     }
 
     if (body.action === 'coach.clear') {

@@ -272,7 +272,16 @@ export function ExcelImportDialog({
                           ? new Date(r.endsAt).toLocaleDateString('es-MX')
                           : 'Sin fecha'}
                       </td>
-                      <td>{r.status}</td>
+                      <td>
+                        {
+                          {
+                            ACTIVE: 'Activa',
+                            FROZEN: 'Congelada',
+                            CANCELLED: 'Cancelada',
+                            UNPAID: 'Pago pendiente',
+                          }[r.status]
+                        }
+                      </td>
                     </tr>
                   ))}
                 </tbody>

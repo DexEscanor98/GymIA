@@ -6360,3 +6360,154 @@ body {
     align-items: flex-start;
   }
 }
+
+
+/* =========================================================================
+   iOS Safari / Mobile Modal & Form Alignment Hardening (Zero Horizontal Clip)
+   ========================================================================= */
+
+.athlete-modal,
+.athlete-profile-sheet,
+.excel-modal,
+.dialog,
+.profile-health-form,
+.profile-health-grid,
+.profile-sheet-grid,
+.profile-sheet-details,
+.profile-sheet-block {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.athlete-modal input[type='date'],
+.athlete-modal input[type='datetime-local'],
+.personal-form input[type='date'],
+.personal-form input[type='datetime-local'],
+.dialog input[type='date'],
+.dialog input[type='datetime-local'] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  display: block;
+}
+
+.athlete-subtabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS Safari from auto-zooming & shifting modals horizontally */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .athlete-page,
+  .ios-app {
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+
+  .athlete-modal-backdrop {
+    padding: 10px;
+    align-items: start;
+  }
+
+  .athlete-modal,
+  .athlete-profile-sheet,
+  .excel-modal {
+    width: 100% !important;
+    max-width: calc(100vw - 20px) !important;
+    padding: 18px 14px !important;
+    border-radius: 24px !important;
+    overflow-x: hidden !important;
+    margin: 6px auto 24px;
+  }
+
+  .dialog {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    padding: 18px 14px !important;
+    overflow-x: hidden !important;
+  }
+
+  /* Single column in mobile modals & health form so nothing ever clips on the right */
+  .profile-health-grid,
+  .profile-sheet-grid,
+  .athlete-identity-grid,
+  .athlete-linked-grid,
+  .excel-mapping-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px;
+  }
+
+  .athlete-profile-sheet .athlete-subtabs,
+  .athlete-stack > .athlete-subtabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    justify-self: stretch;
+  }
+
+  .athlete-subtabs button {
+    font-size: 12px;
+    padding: 9px 8px;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .ios-segmented-wrap {
+    width: 100%;
+  }
+
+  .ios-segmented-bar {
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .athlete-streak-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+
+  .athlete-stat-chip {
+    padding: 10px;
+    gap: 7px;
+  }
+
+  .athlete-stat-chip strong {
+    font-size: 18px;
+  }
+
+  .athlete-stat-chip small {
+    font-size: 10px;
+  }
+
+  .profile-sheet-head {
+    padding-right: 28px;
+  }
+
+  .profile-sheet-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .profile-sheet-footer .button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 520px) {
+  .personal-form-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}

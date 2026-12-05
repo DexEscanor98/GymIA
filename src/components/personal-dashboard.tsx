@@ -190,6 +190,14 @@ type Payload = {
     fatGrams: number;
   }[];
   checkins: { id: string; gymName: string; note: string | null; checkedAt: string }[];
+  gymVisits: {
+    id: string;
+    gymName: string;
+    branchName: string;
+    enteredAt: string;
+    exitedAt: string | null;
+    durationMinutes: number | null;
+  }[];
   weightLogs: { id: string; weightKg: number; loggedAt: string }[];
   messages: { id: string; question: string; answer: string; createdAt: string }[];
   requests: { id: string; goal: string; status: string }[];
@@ -347,6 +355,7 @@ export function PersonalDashboard({
   const [protDraft, setProtDraft] = useState('120');
   const [carbsDraft, setCarbsDraft] = useState('220');
   const [fatDraft, setFatDraft] = useState('65');
+  const [dietPlanDraft, setDietPlanDraft] = useState('');
 
   const load = useCallback(async () => {
     const response = await fetch('/api/personal', { cache: 'no-store' });
@@ -361,6 +370,7 @@ export function PersonalDashboard({
     setProtDraft(String(payload.profile.proteinGrams));
     setCarbsDraft(String(payload.profile.carbsGrams));
     setFatDraft(String(payload.profile.fatGrams));
+    setDietPlanDraft(payload.profile.dietPlan || '');
   }, []);
 
   useEffect(() => {
@@ -700,13 +710,23 @@ export function PersonalDashboard({
     const completedWorkoutsWeek =
       data?.workouts.filter((w) => w.completedAt && new Date(w.completedAt).getTime() >= weekAgo)
         .length || 0;
-    const checkinsWeek =
-      data?.checkins.filter((c) => new Date(c.checkedAt).getTime() >= weekAgo).length || 0;
-    const checkinsMonth =
-      data?.checkins.filter((c) => new Date(c.checkedAt).getTime() >= monthAgo).length || 0;
-    const checkedInToday =
-      data?.checkins.some((c) => dayKey(c.checkedAt) === todayKey) || false;
-    return { completedWorkoutsWeek, checkinsWeek, checkinsMonth, checkedInToday };
+    const allVisitDates = [
+      ...(data?.gymVisits || []).map((v) => v.enteredAt),
+      ...(data?.checkins || []).map((c) => c.checkedAt),
+    ];
+    const visitsToday = allVisitDates.filter((d) => dayKey(d) === todayKey).length;
+    const visitsWeek = allVisitDates.filter((d) => new Date(d).getTime() >= weekAgo).length;
+    const visitsMonth = allVisitDates.filter((d) => new Date(d).getTime() >= monthAgo).length;
+    const totalVisits = allVisitDates.length;
+    const checkedInToday = visitsToday > 0;
+    return {
+      completedWorkoutsWeek,
+      visitsToday,
+      visitsWeek,
+      visitsMonth,
+      totalVisits,
+      checkedInToday,
+    };
   }, [data, todayKey]);
 
   const customGymDaysLeft = useMemo(() => {
@@ -1079,17 +1099,24 @@ export function PersonalDashboard({
               </div>
               <div className="athlete-streak-row">
                 <div className="athlete-stat-chip">
+                  <MapPin size={18} />
+                  <div>
+                    <strong>{weekStats.visitsToday}</strong>
+                    <small>{weekStats.visitsToday === 1 ? 'visita hoy' : 'visitas hoy'}</small>
+                  </div>
+                </div>
+                <div className="athlete-stat-chip">
+                  <CalendarDays size={18} />
+                  <div>
+                    <strong>{weekStats.visitsWeek}</strong>
+                    <small>visitas (7d)</small>
+                  </div>
+                </div>
+                <div className="athlete-stat-chip">
                   <Flame size={18} />
                   <div>
                     <strong>{weekStats.completedWorkoutsWeek}</strong>
                     <small>entrenos (7d)</small>
-                  </div>
-                </div>
-                <div className="athlete-stat-chip">
-                  <MapPin size={18} />
-                  <div>
-                    <strong>{weekStats.checkinsWeek}</strong>
-                    <small>visitas gym (7d)</small>
                   </div>
                 </div>
               </div>
@@ -1765,12 +1792,85 @@ export function PersonalDashboard({
                   {!data.routines.length && !routineEditorOpen && (
                     <article className="personal-card personal-wide">
                       <p className="personal-muted">
-                        Todavía no tienes rutinas. Crea tu primera rutina con ejercicios, series y
-                        pesos para entrenar con cronómetro integrado.
+                        Todavía no tienes rutinas. Crea tu primera rutina o pídele a Coach GymIA
+                        abajo que genere y guarde una automáticamente para ti.
                       </p>
                     </article>
                   )}
                 </div>
+
+                {/* Coach GymIA · Entrenamiento (genera y guarda directo en Mis Rutinas) */}
+                <article className="personal-card">
+                  <div className="personal-card-title">
+                    <div>
+                      <span className="eyebrow">COACH GYMIA · ENTRENAMIENTO</span>
+                      <h2>Genera tu rutina al instante</h2>
+                    </div>
+                    <Sparkles size={20} />
+                  </div>
+                  <p className="personal-muted">
+                    Crea una rutina adaptada a tu nivel ({data.profile.experienceLevel || 'Intermedio'}),
+                    objetivo y ficha médica, y se guarda automáticamente aquí en{' '}
+                    <strong>Mis rutinas</strong>.
+                  </p>
+                  <div className="athlete-chip-row">
+                    {(
+                      [
+                        ['general', 'Cuerpo completo'],
+                        ['grasa', 'Bajar grasa'],
+                        ['musculo', 'Ganar músculo'],
+                        ['pierna', 'Pierna y glúteo'],
+                        ['torso', 'Torso completo'],
+                      ] as const
+                    ).map(([focus, label]) => (
+                      <button
+                        key={focus}
+                        type="button"
+                        className="athlete-chip"
+                        disabled={busy}
+                        onClick={() =>
+                          void sendAction({ action: 'coach.generateRoutine', focus })
+                        }
+                      >
+                        <Sparkles size={12} /> Crear: {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="athlete-chat-box">
+                    {data.messages.slice(-6).map((m) => (
+                      <div key={m.id} className="athlete-chat-pair">
+                        <div className="athlete-bubble user">{m.question}</div>
+                        <div className="athlete-bubble coach">{m.answer}</div>
+                      </div>
+                    ))}
+                    {!data.messages.length && (
+                      <small className="personal-muted">
+                        Toca un botón arriba para guardar tu rutina o pregunta sobre ejercicios y
+                        técnica.
+                      </small>
+                    )}
+                    <div ref={chatEndRef} />
+                  </div>
+                  <form
+                    className="athlete-chat-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void askCoach(coachQuestion);
+                    }}
+                  >
+                    <input
+                      value={coachQuestion}
+                      onChange={(e) => setCoachQuestion(e.target.value)}
+                      placeholder="Pregunta sobre rutinas, series o descanso…"
+                      minLength={2}
+                      maxLength={1000}
+                      required
+                    />
+                    <button className="button primary" disabled={busy}>
+                      <Send size={16} /> Preguntar
+                    </button>
+                  </form>
+                </article>
               </>
             )}
 
@@ -2350,33 +2450,92 @@ export function PersonalDashboard({
               <article className="personal-card personal-wide">
                 <div className="personal-card-title">
                   <div>
-                    <span className="eyebrow">GUÍA PERSONAL</span>
+                    <span className="eyebrow">COACH GYMIA · DIETA Y MACROS</span>
                     <h2>Mi plan de alimentación</h2>
                   </div>
+                  <button
+                    type="button"
+                    className="button primary small"
+                    disabled={busy}
+                    onClick={() => void sendAction({ action: 'coach.generateDiet' })}
+                  >
+                    <Sparkles size={15} /> Generar y guardar dieta
+                  </button>
                 </div>
+                <p className="personal-muted">
+                  Coach GymIA arma un plan diario estimado con tu objetivo, peso y alergias, y lo
+                  guarda aquí mismo para que lo consultes siempre.
+                </p>
                 <form
                   className="personal-form"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const fd = new FormData(e.currentTarget);
                     void sendAction(
-                      { action: 'dietPlan.save', dietPlan: String(fd.get('dietPlan') || '') },
+                      { action: 'dietPlan.save', dietPlan: dietPlanDraft },
                       'Plan de alimentación guardado.',
                     );
                   }}
                 >
                   <label className="personal-field">
-                    Indicaciones, menú base o lista de compras
+                    Tu dieta guardada (editable)
                     <textarea
                       name="dietPlan"
-                      rows={4}
+                      rows={6}
                       maxLength={5000}
-                      defaultValue={data.profile.dietPlan}
-                      placeholder="Escribe aquí tu dieta o recomendaciones de tu nutriólogo…"
+                      value={dietPlanDraft}
+                      onChange={(e) => setDietPlanDraft(e.target.value)}
+                      placeholder="Pulsa 'Generar y guardar dieta' o escribe aquí tu plan nutricional…"
                     />
                   </label>
+                  <div className="inline-actions">
+                    <button className="button primary" disabled={busy}>
+                      Guardar cambios
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={busy}
+                      onClick={() => void askCoach('¿Cuánto me falta hoy de proteína y calorías?')}
+                    >
+                      ¿Cuánto me falta hoy?
+                    </button>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      disabled={busy}
+                      onClick={() => void askCoach('Calcula mis macros recomendados')}
+                    >
+                      Calcular mis macros
+                    </button>
+                  </div>
+                </form>
+                {data.messages.length > 0 && (
+                  <div className="athlete-chat-box">
+                    {data.messages.slice(-4).map((m) => (
+                      <div key={m.id} className="athlete-chat-pair">
+                        <div className="athlete-bubble user">{m.question}</div>
+                        <div className="athlete-bubble coach">{m.answer}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <form
+                  className="athlete-chat-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void askCoach(coachQuestion);
+                  }}
+                >
+                  <input
+                    value={coachQuestion}
+                    onChange={(e) => setCoachQuestion(e.target.value)}
+                    placeholder="Pregunta al Coach sobre calorías, proteína o alimentos…"
+                    minLength={2}
+                    maxLength={1000}
+                    required
+                  />
                   <button className="button primary" disabled={busy}>
-                    Guardar plan
+                    <Send size={16} /> Preguntar
                   </button>
                 </form>
               </article>
@@ -2676,15 +2835,15 @@ export function PersonalDashboard({
                 </div>
                 <div className="athlete-checkin-stats">
                   <div>
-                    <strong>{weekStats.checkinsWeek}</strong>
+                    <strong>{weekStats.visitsToday}</strong>
+                    <small>Hoy</small>
+                  </div>
+                  <div>
+                    <strong>{weekStats.visitsWeek}</strong>
                     <small>Últimos 7 días</small>
                   </div>
                   <div>
-                    <strong>{weekStats.checkinsMonth}</strong>
-                    <small>Últimos 30 días</small>
-                  </div>
-                  <div>
-                    <strong>{data.checkins.length}</strong>
+                    <strong>{weekStats.totalVisits}</strong>
                     <small>Total</small>
                   </div>
                 </div>
@@ -2699,9 +2858,35 @@ export function PersonalDashboard({
                     )
                   }
                 >
-                  <CheckCircle2 size={18} /> Registrar visita de hoy
+                  <CheckCircle2 size={18} /> Registrar visita manual de hoy
                 </button>
                 <div className="personal-list">
+                  {data.gymVisits.slice(0, 8).map((v) => (
+                    <div key={`gv-${v.id}`} className="athlete-item-row">
+                      <div>
+                        <strong>
+                          {v.gymName}
+                          {v.branchName ? ` · ${v.branchName}` : ''}
+                        </strong>
+                        <span>
+                          Entrada:{' '}
+                          {new Date(v.enteredAt).toLocaleString('es-MX', {
+                            weekday: 'short',
+                            day: '2-digit',
+                            month: 'short',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {v.exitedAt
+                            ? ` · Salida (${v.durationMinutes} min)`
+                            : ' · Dentro ahora'}
+                        </span>
+                      </div>
+                      <span className={`badge ${v.exitedAt ? 'neutral' : 'green'}`}>
+                        {v.exitedAt ? 'Completada' : 'En gym'}
+                      </span>
+                    </div>
+                  ))}
                   {data.checkins.slice(0, 8).map((c) => (
                     <div key={c.id} className="athlete-item-row">
                       <div>
@@ -2731,8 +2916,11 @@ export function PersonalDashboard({
                       </button>
                     </div>
                   ))}
-                  {!data.checkins.length && (
-                    <small>Presiona "Registrar visita de hoy" cada vez que vayas a entrenar.</small>
+                  {!data.gymVisits.length && !data.checkins.length && (
+                    <small>
+                      Tus entradas con QR/código en tu gimnasio y tus visitas manuales aparecerán
+                      aquí.
+                    </small>
                   )}
                 </div>
               </article>
@@ -2740,88 +2928,10 @@ export function PersonalDashboard({
           </section>
         )}
 
-        {/* ======================== TAB 5: PERFIL & COACH ======================== */}
+        {/* ======================== TAB 5: PERFIL ======================== */}
         {tab === 'profile' && (
           <section className="athlete-stack">
             <div className="personal-grid">
-              {/* Smart Coach Chat */}
-              <article className="personal-card personal-wide">
-                <div className="personal-card-title">
-                  <div>
-                    <span className="eyebrow">ASISTENTE INTELIGENTE LOCAL</span>
-                    <h2>Coach GymIA</h2>
-                  </div>
-                  <div className="inline-actions">
-                    {data.messages.length > 0 && (
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() =>
-                          void sendAction({ action: 'coach.clear' }, 'Conversación limpiada.')
-                        }
-                      >
-                        Limpiar chat
-                      </button>
-                    )}
-                    <Sparkles size={20} />
-                  </div>
-                </div>
-                <p className="personal-muted">
-                  Calcula recomendaciones con tu peso, estatura, macros de hoy y rutinas guardadas.
-                  Orientación general (no sustituye asesoría médica o nutricional profesional).
-                </p>
-                <div className="athlete-chip-row">
-                  {[
-                    '¿Cuánto me falta hoy de proteína y calorías?',
-                    'Calcula mis macros recomendados',
-                    '¿Cómo estructuro mi rutina semanal?',
-                  ].map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      className="athlete-chip"
-                      disabled={busy}
-                      onClick={() => void askCoach(chip)}
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
-                <div className="athlete-chat-box">
-                  {data.messages.map((m) => (
-                    <div key={m.id} className="athlete-chat-pair">
-                      <div className="athlete-bubble user">{m.question}</div>
-                      <div className="athlete-bubble coach">{m.answer}</div>
-                    </div>
-                  ))}
-                  {!data.messages.length && (
-                    <small className="personal-muted">
-                      Toca una sugerencia o escribe tu pregunta para comenzar.
-                    </small>
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
-                <form
-                  className="athlete-chat-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void askCoach(coachQuestion);
-                  }}
-                >
-                  <input
-                    value={coachQuestion}
-                    onChange={(e) => setCoachQuestion(e.target.value)}
-                    placeholder="Pregunta sobre tus macros, calorías o rutina…"
-                    minLength={2}
-                    maxLength={1000}
-                    required
-                  />
-                  <button className="button primary" disabled={busy}>
-                    <Send size={16} /> Enviar
-                  </button>
-                </form>
-              </article>
-
               {/* Profile Goals & Measures */}
               <article className="personal-card">
                 <div className="personal-card-title">
@@ -3546,11 +3656,12 @@ export function PersonalDashboard({
                   void sendAction({
                     action: 'account.update',
                     name: String(fd.get('name') || ''),
+                    email: String(fd.get('email') || ''),
                     phoneNumber: String(fd.get('phoneNumber') || ''),
                     birthDate: String(fd.get('birthDate') || '') || null,
                     gender: String(fd.get('gender') || ''),
                     bloodType: String(fd.get('bloodType') || ''),
-                    experienceLevel: String(fd.get('experienceLevel') || 'INTERMEDIATE'),
+                    experienceLevel: String(fd.get('experienceLevel') || 'Intermedio'),
                     allergies: String(fd.get('allergies') || ''),
                     medicalConditions: String(fd.get('medicalConditions') || ''),
                     emergencyContactName: String(fd.get('emergencyContactName') || ''),
@@ -3564,8 +3675,14 @@ export function PersonalDashboard({
                     <input name="name" defaultValue={data.user.name} required minLength={2} />
                   </label>
                   <label className="personal-field">
-                    Correo electrónico (inicio de sesión)
-                    <input value={data.user.email} disabled />
+                    Correo electrónico
+                    <input
+                      name="email"
+                      type="email"
+                      defaultValue={data.user.email}
+                      required
+                      autoComplete="email"
+                    />
                   </label>
                   <label className="personal-field">
                     Teléfono móvil
@@ -3595,10 +3712,21 @@ export function PersonalDashboard({
                   </label>
                   <label className="personal-field">
                     Nivel de experiencia
-                    <select name="experienceLevel" defaultValue={data.profile.experienceLevel}>
-                      <option value="BEGINNER">Principiante</option>
-                      <option value="INTERMEDIATE">Intermedio</option>
-                      <option value="ADVANCED">Avanzado</option>
+                    <select
+                      name="experienceLevel"
+                      defaultValue={
+                        data.profile.experienceLevel === 'BEGINNER'
+                          ? 'Principiante'
+                          : data.profile.experienceLevel === 'ADVANCED'
+                            ? 'Avanzado'
+                            : data.profile.experienceLevel === 'INTERMEDIATE'
+                              ? 'Intermedio'
+                              : data.profile.experienceLevel || 'Intermedio'
+                      }
+                    >
+                      <option value="Principiante">Principiante</option>
+                      <option value="Intermedio">Intermedio</option>
+                      <option value="Avanzado">Avanzado</option>
                     </select>
                   </label>
                   <label className="personal-field">
