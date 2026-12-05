@@ -1268,6 +1268,7 @@ export function Dashboard({
               {error}
             </p>
           )}
+          <div key={page} className="view-transition-stage">
           {page === 'overview' && (
             <>
               <div className="status-strip ios-status-glass">
@@ -2873,6 +2874,7 @@ export function Dashboard({
               </div>
             </div>
           )}
+          </div>
           <footer className="workspace-footer">
             <span>
               gymia. <span>Tu gimnasio, en orden.</span>

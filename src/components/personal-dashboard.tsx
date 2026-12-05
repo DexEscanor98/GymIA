@@ -1088,6 +1088,7 @@ export function PersonalDashboard({
         )}
 
         {/* ======================== TAB 1: HOY ======================== */}
+        <div key={tab} className="view-transition-stage">
         {tab === 'today' && (
           <section className="athlete-stack">
             <div className="athlete-hero-card">
@@ -3449,6 +3450,7 @@ export function PersonalDashboard({
             </div>
           </section>
         )}
+        </div>
 
         <footer className="personal-footer">
           Tu cuenta personal de Gymia es tuya y funciona con o sin gimnasio registrado.

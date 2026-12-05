@@ -1,15 +1,14 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&family=Manrope:wght@400;500;600;650;700;750;800&display=swap');
 :root {
-  --ink: #20242b;
-  --muted: #737b87;
+  --ink: #0f1115;
+  --muted: #646a74;
   --accent: #bfc6d0;
-  --paper: #f3f4f6;
-  --line: #e2e5e9;
+  --paper: #f6f5f2;
+  --line: #e4e2dc;
   --white: #fff;
-  --dark: #292e36;
+  --dark: #14161b;
   --radius: 16px;
   font-family:
-    'DM Sans',
+    var(--font-sans),
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -17,6 +16,8 @@
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 * {
   box-sizing: border-box;
@@ -66,7 +67,7 @@ h1,
 h2,
 h3,
 .brand {
-  font-family: 'Manrope', sans-serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
 }
 h1 {
   font-size: 32px;
@@ -8244,5 +8245,700 @@ body {
   .gc-access-options,
   .gc-cards-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+
+/* ============================================================================
+   GYMIA BESPOKE EDITORIAL LUXURY SYSTEM & FLUID MOTION
+   (Plus Jakarta Sans + Cormorant Garamond Editorial Italics + JetBrains Mono)
+   ============================================================================ */
+:root {
+  --motion-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --luxury-obsidian: #0e1014;
+  --luxury-charcoal: #1a1d24;
+  --luxury-alabaster: #f7f6f2;
+  --luxury-champagne: #8a7355;
+  --luxury-champagne-soft: rgba(138, 115, 85, 0.14);
+  --luxury-border: rgba(14, 16, 20, 0.085);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  background:
+    radial-gradient(1100px 680px at 8% -6%, rgba(214, 204, 188, 0.38), transparent 62%),
+    radial-gradient(960px 640px at 94% 2%, rgba(203, 213, 225, 0.34), transparent 60%),
+    linear-gradient(180deg, #f8f7f3 0%, #f2f1ec 52%, #f6f5f2 100%);
+  color: var(--luxury-obsidian);
+}
+
+/* Precision Tabular Numbers & Monospace Codes */
+code,
+.numeric,
+.kiosk-clock,
+.feature-index,
+.athlete-short-code strong,
+.settings-public-id,
+.landing-tier-row > strong,
+.settings-plan-price strong {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.metric strong,
+.gc-kpi-pill strong,
+.pos-grand-total strong {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.brand-wordmark {
+  font-family: var(--font-sans), sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+}
+
+.eyebrow,
+.settings-kicker {
+  font-family: var(--font-sans), sans-serif;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: var(--luxury-champagne);
+}
+
+/* Editorial Luxury Typography in Landing & Headers */
+.landing-page {
+  position: relative;
+  overflow-x: clip;
+}
+
+.landing-ambient {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.ambient-orb {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(80px);
+  opacity: 0.42;
+  animation: ambientDrift 18s ease-in-out infinite alternate;
+}
+
+.ambient-orb.orb-1 {
+  width: 520px;
+  height: 520px;
+  top: -160px;
+  left: -120px;
+  background: radial-gradient(circle, rgba(212, 195, 168, 0.72), transparent 70%);
+}
+
+.ambient-orb.orb-2 {
+  width: 480px;
+  height: 480px;
+  top: 24%;
+  right: -150px;
+  background: radial-gradient(circle, rgba(186, 200, 218, 0.55), transparent 70%);
+  animation-delay: -6s;
+}
+
+.landing-nav-wrap,
+.landing-main,
+.landing-footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Top Scroll Progress Hairline */
+.landing-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.landing-scroll-progress.active {
+  opacity: 1;
+}
+
+.landing-scroll-progress > div {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #0e1014 0%, #8a7355 55%, #0e1014 100%);
+  will-change: transform;
+}
+
+/* Refined Floating Navbar */
+.landing-nav {
+  background: rgba(252, 251, 248, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 14px 36px rgba(14, 16, 20, 0.06),
+    0 1px 0 rgba(14, 16, 20, 0.05),
+    inset 0 1px 0 #ffffff;
+  transition: box-shadow 0.3s var(--motion-spring), background 0.3s ease;
+}
+
+.landing-links a {
+  position: relative;
+  color: #464c56;
+  transition: color 0.2s var(--motion-spring), background 0.22s var(--motion-spring), transform 0.2s var(--motion-spring);
+}
+
+.landing-links a:hover {
+  color: var(--luxury-obsidian);
+  background: rgba(14, 16, 20, 0.05);
+  transform: translateY(-1px);
+}
+
+/* Editorial Hero Display */
+.landing-pill-kicker {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(14, 16, 20, 0.08);
+  color: #3a3f48;
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  box-shadow: 0 8px 24px rgba(14, 16, 20, 0.045);
+}
+
+.kicker-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #8a7355;
+  box-shadow: 0 0 0 4px rgba(138, 115, 85, 0.18);
+}
+
+.landing-hero h1 {
+  font-family: var(--font-sans), sans-serif;
+  font-weight: 700;
+  font-size: clamp(38px, 6.2vw, 72px);
+  line-height: 1.03;
+  letter-spacing: -0.04em;
+  max-width: 960px;
+  color: var(--luxury-obsidian);
+}
+
+.landing-hero h1 em,
+.landing-section-head h2 em,
+.landing-glass-card h2 em,
+.landing-roadmap h2 em,
+.landing-contact h2 em {
+  font-family: var(--font-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+  color: #4a3f30;
+}
+
+.landing-hero h1 em {
+  font-size: 1.12em;
+  color: #362e23;
+}
+
+.landing-glass-card.accent-gym h2 em {
+  color: #e4d5be;
+}
+
+.landing-section-head h2 {
+  font-size: clamp(28px, 4.2vw, 46px);
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+  color: var(--luxury-obsidian);
+}
+
+.landing-hero-sub {
+  max-width: 680px;
+  color: #4f5560;
+  font-weight: 450;
+}
+
+/* Trust Ribbon */
+.landing-trust-ribbon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 18px 24px;
+  margin-top: 12px;
+  padding: 14px 26px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(14, 16, 20, 0.08);
+  box-shadow: 0 10px 28px rgba(14, 16, 20, 0.045);
+}
+
+.landing-trust-ribbon > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.landing-trust-ribbon strong {
+  font-family: var(--font-mono), monospace;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--luxury-obsidian);
+}
+
+.landing-trust-ribbon span {
+  font-size: 13px;
+  color: #5a606c;
+}
+
+.ribbon-sep {
+  width: 1px;
+  height: 18px;
+  background: rgba(14, 16, 20, 0.12);
+}
+
+/* Bespoke Pearl vs Obsidian Dual Portal Showcase */
+.landing-glass-card {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(14, 16, 20, 0.08);
+  box-shadow:
+    0 18px 46px rgba(14, 16, 20, 0.055),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition:
+    transform 0.4s var(--motion-spring),
+    box-shadow 0.4s var(--motion-spring),
+    border-color 0.3s ease;
+}
+
+.landing-glass-card:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 26px 60px rgba(14, 16, 20, 0.095),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.landing-glass-card.accent-user {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 243, 237, 0.9) 100%);
+}
+
+.landing-glass-card.accent-gym {
+  background: linear-gradient(150deg, #16181f 0%, #0d0f13 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8f7f3;
+  box-shadow:
+    0 24px 60px rgba(10, 12, 16, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.landing-glass-card.accent-gym h2 {
+  color: #ffffff;
+}
+
+.landing-glass-card.accent-gym p {
+  color: rgba(241, 243, 247, 0.76);
+}
+
+.landing-card-badge.dark-badge {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f4efe6;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.button.light-solid {
+  background: #f8f7f3;
+  color: #0e1014;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
+.button.light-solid:hover {
+  background: #ffffff;
+  color: #000000;
+}
+
+.button.dark-ghost {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8f7f3;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.button.dark-ghost:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+/* Numbered Editorial Feature Cards */
+.landing-feature-card {
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(14, 16, 20, 0.075);
+  box-shadow:
+    0 12px 32px rgba(14, 16, 20, 0.045),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  height: 100%;
+  transition:
+    transform 0.38s var(--motion-spring),
+    box-shadow 0.38s var(--motion-spring),
+    border-color 0.28s ease,
+    background 0.28s ease;
+}
+
+.landing-feature-card:hover {
+  transform: translateY(-5px);
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(138, 115, 85, 0.32);
+  box-shadow:
+    0 22px 48px rgba(14, 16, 20, 0.09),
+    inset 0 1px 0 #ffffff;
+}
+
+.landing-feature-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.feature-index {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--luxury-champagne);
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+
+.landing-feature-card .ios-tile-orb {
+  transition: transform 0.35s var(--motion-bounce), background 0.25s ease;
+}
+
+.landing-feature-card:hover .ios-tile-orb {
+  transform: scale(1.08) rotate(-3deg);
+  background: var(--luxury-obsidian);
+  color: #f8f7f3;
+}
+
+.landing-roadmap,
+.landing-contact {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, rgba(244, 241, 234, 0.88) 100%);
+  border: 1px solid rgba(14, 16, 20, 0.085);
+  box-shadow:
+    0 20px 50px rgba(14, 16, 20, 0.06),
+    inset 0 1px 0 #ffffff;
+}
+
+/* ============================================================================
+   HERO ENTRANCE & SCROLL-TRIGGERED CHOREOGRAPHY
+   ============================================================================ */
+.landing-hero-anim-1,
+.landing-hero-anim-2,
+.landing-hero-anim-3,
+.landing-hero-anim-4,
+.landing-hero-anim-5 {
+  opacity: 0;
+  animation: heroRise 0.85s var(--motion-spring) forwards;
+}
+
+.landing-hero-anim-1 { animation-delay: 0.04s; }
+.landing-hero-anim-2 { animation-delay: 0.13s; }
+.landing-hero-anim-3 { animation-delay: 0.22s; }
+.landing-hero-anim-4 { animation-delay: 0.31s; }
+.landing-hero-anim-5 { animation-delay: 0.40s; }
+
+.scroll-reveal {
+  opacity: 0;
+  will-change: transform, opacity;
+  transition:
+    opacity 0.78s var(--motion-spring),
+    transform 0.82s var(--motion-spring);
+}
+
+.scroll-reveal.reveal-up {
+  transform: translate3d(0, 34px, 0);
+}
+
+.scroll-reveal.reveal-scale {
+  transform: translate3d(0, 22px, 0) scale(0.965);
+}
+
+.scroll-reveal.reveal-left {
+  transform: translate3d(-32px, 14px, 0);
+}
+
+.scroll-reveal.reveal-right {
+  transform: translate3d(32px, 14px, 0);
+}
+
+.scroll-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* ============================================================================
+   FLUID MENU, TAB & BUTTON MICRO-ANIMATIONS (ENTIRE APP)
+   ============================================================================ */
+.view-transition-stage {
+  animation: menuViewEnter 0.34s var(--motion-spring) both;
+}
+
+/* Tactile Spring Buttons + Subtle Metallic Sheen on Primary */
+.button {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.24s var(--motion-spring),
+    box-shadow 0.26s var(--motion-spring),
+    background 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease;
+}
+
+.button:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+
+.button:not(:disabled):active {
+  transform: translateY(0) scale(0.968);
+  transition-duration: 0.09s;
+}
+
+.button.primary {
+  background: linear-gradient(180deg, #1b1e25 0%, #0d0f13 100%);
+  color: #ffffff;
+  box-shadow:
+    0 10px 24px rgba(14, 16, 20, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.button.primary::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 80%
+  );
+  transform: translateX(-125%);
+  transition: transform 0.65s var(--motion-spring);
+  pointer-events: none;
+}
+
+.button.primary:not(:disabled):hover::after {
+  transform: translateX(125%);
+}
+
+.button.primary:not(:disabled):hover {
+  box-shadow:
+    0 14px 32px rgba(14, 16, 20, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.button svg {
+  transition: transform 0.25s var(--motion-spring);
+}
+
+.button:not(:disabled):hover svg:last-child {
+  transform: translateX(2.5px);
+}
+
+.icon-button {
+  transition:
+    transform 0.22s var(--motion-spring),
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.icon-button:not(:disabled):hover {
+  transform: scale(1.07);
+}
+
+.icon-button:not(:disabled):active {
+  transform: scale(0.92);
+}
+
+/* Navigation Pills, Segmented Bars & Mobile Floating Docks */
+.ios-nav-pill,
+.ios-segmented-bar button,
+.billing-cycle-toggle button,
+.athlete-nav-pill,
+.athlete-subtabs button,
+.gc-day-pill,
+.gc-plan-chip {
+  transition:
+    transform 0.24s var(--motion-spring),
+    background 0.24s var(--motion-spring),
+    color 0.2s ease,
+    box-shadow 0.26s var(--motion-spring),
+    border-color 0.2s ease;
+}
+
+.ios-nav-pill:hover,
+.ios-segmented-bar button:hover,
+.billing-cycle-toggle button:hover,
+.gc-day-pill:hover,
+.gc-plan-chip:hover {
+  transform: translateY(-1px);
+}
+
+.ios-nav-pill:active,
+.ios-segmented-bar button:active,
+.billing-cycle-toggle button:active,
+.gc-day-pill:active,
+.gc-plan-chip:active {
+  transform: scale(0.955);
+}
+
+.ios-floating-dock button,
+.athlete-bottom-nav button {
+  transition: transform 0.25s var(--motion-bounce), color 0.2s ease, background 0.22s ease;
+}
+
+.ios-floating-dock button:active,
+.athlete-bottom-nav button:active {
+  transform: scale(0.9);
+}
+
+.ios-floating-dock button.active svg,
+.athlete-bottom-nav button.active svg {
+  animation: dockIconPop 0.34s var(--motion-bounce);
+}
+
+/* Action Tiles & Interactive Cards */
+.ios-action-tile,
+.gc-card,
+.gc-access-card,
+.pos-product-tile,
+.whatsapp-row,
+.settings-plan-card,
+.saas-plan-option {
+  transition:
+    transform 0.3s var(--motion-spring),
+    box-shadow 0.32s var(--motion-spring),
+    border-color 0.24s ease,
+    background 0.24s ease;
+}
+
+.ios-action-tile:hover,
+.gc-card:hover,
+.gc-access-card:hover,
+.whatsapp-row:hover,
+.settings-plan-card:hover,
+.saas-plan-option:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 38px rgba(14, 16, 20, 0.085);
+}
+
+.ios-action-tile:active,
+.gc-access-card:active,
+.pos-product-tile:active {
+  transform: scale(0.975);
+}
+
+/* Smooth Dialog / Modal Entrances */
+dialog[open],
+.athlete-modal,
+.modal {
+  animation: modalSpringIn 0.3s var(--motion-spring) both;
+}
+
+/* Keyframes */
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes menuViewEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes modalSpringIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes dockIconPop {
+  0% {
+    transform: scale(0.84);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ambientDrift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(36px, 28px, 0) scale(1.08);
+  }
+}
+
+@media (max-width: 720px) {
+  .landing-trust-ribbon {
+    border-radius: 24px;
+    padding: 14px 18px;
+    gap: 10px 16px;
+  }
+  .ribbon-sep {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-hero-anim-1,
+  .landing-hero-anim-2,
+  .landing-hero-anim-3,
+  .landing-hero-anim-4,
+  .landing-hero-anim-5,
+  .view-transition-stage,
+  dialog[open],
+  .athlete-modal,
+  .modal,
+  .ambient-orb {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 }

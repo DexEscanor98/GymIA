@@ -26,7 +26,9 @@ export function LandingPricing() {
     <section id="planes" className="landing-section">
       <div className="landing-section-head">
         <span className="eyebrow">PLANES TRANSPARENTES</span>
-        <h2>Empieza gratis y escala cuando lo necesites</h2>
+        <h2>
+          Empieza gratis y <em>escala a tu ritmo</em>
+        </h2>
         <p>
           Sin contratos forzosos. Elige pago mensual o ahorra 1 mes completo pagando anual.
         </p>
