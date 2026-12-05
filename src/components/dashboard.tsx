@@ -169,7 +169,7 @@ export function Dashboard({
     const res = await fetch(`/api/workspace?${params}`, { cache: 'no-store' });
     const result = await res.json();
     if (res.status === 401) {
-      window.location.assign('/login');
+      window.location.assign('/gimnasio/login');
       return;
     }
     if (!res.ok) {
@@ -604,7 +604,7 @@ export function Dashboard({
               className="text-button"
               onClick={async () => {
                 await authClient.signOut();
-                window.location.assign('/login');
+                window.location.assign('/gimnasio/login');
               }}
             >
               Cerrar sesión
@@ -886,10 +886,6 @@ export function Dashboard({
                 <span>Kiosco</span>
               </Link>
             )}
-            <Link className="ios-utility-pill" href="/personal" title="Cambiar a mi App de Atleta">
-              <Activity size={15} />
-              <span>Atleta</span>
-            </Link>
             {(client || owner) && w.features.availability && (
               <PushNotifications tenantId={w.tenant.id} />
             )}
@@ -907,7 +903,7 @@ export function Dashboard({
               className="ios-profile-pill"
               onClick={async () => {
                 await authClient.signOut();
-                window.location.assign('/login');
+                window.location.assign('/gimnasio/login');
               }}
               title="Cerrar sesión"
             >

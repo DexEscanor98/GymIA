@@ -1,17 +1,27 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Activity, Eye, EyeOff } from 'lucide-react';
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Eye,
+  EyeOff,
+  UserRound,
+} from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 
 export function AuthForm({
   register = false,
-  gymOwner = false,
+  portal = 'user',
 }: {
   register?: boolean;
-  gymOwner?: boolean;
+  portal?: 'user' | 'gym';
 }) {
+  const isGym = portal === 'gym';
   const [error, setError] = useState(''),
+    [wrongPortalHref, setWrongPortalHref] = useState(''),
     [notice, setNotice] = useState(''),
     [verificationUrl, setVerificationUrl] = useState(''),
     [showPassword, setShowPassword] = useState(false),
@@ -36,6 +46,7 @@ export function AuthForm({
     e.preventDefault();
     setBusy(true);
     setError('');
+    setWrongPortalHref('');
     setNotice('');
     setVerificationUrl('');
     const data = new FormData(e.currentTarget);
@@ -78,12 +89,34 @@ export function AuthForm({
         );
         return;
       }
+
       if (register) {
-        const nextUrl = await buildHashedVerifyUrl(email, gymOwner ? '/setup-gym' : undefined);
+        const nextUrl = await buildHashedVerifyUrl(email, isGym ? '/setup-gym' : undefined);
         window.location.assign(nextUrl);
         return;
       }
-      window.location.assign('/');
+
+      // Strictly verify that this account belongs to the requested portal (user vs gym)
+      const checkRes = await fetch(`/api/auth/portal-check?portal=${portal}`, {
+        cache: 'no-store',
+      });
+      const check = (await checkRes.json()) as {
+        allowed?: boolean;
+        destination?: string;
+        redirectTo?: string;
+        error?: string;
+      };
+      if (!checkRes.ok || !check.allowed) {
+        await authClient.signOut();
+        setError(
+          check.error ||
+            'Esta cuenta no corresponde a este portal. Usa el acceso correcto para tu perfil.',
+        );
+        if (check.redirectTo) setWrongPortalHref(check.redirectTo);
+        return;
+      }
+
+      window.location.assign(check.destination || (isGym ? '/gym' : '/personal'));
     } catch {
       setError('No se pudo conectar. Intenta de nuevo.');
     } finally {
@@ -94,28 +127,36 @@ export function AuthForm({
   return (
     <main className="auth-layout">
       <section className="auth-brand">
-        <Link href="/" className="brand">
-          <span className="brand-symbol">
-            <Activity size={25} />
-          </span>
-          gymia<span className="brand-dot">.</span>
-        </Link>
+        <div className="auth-brand-top">
+          <Link href="/" className="brand">
+            <span className="brand-symbol">
+              <Activity size={25} />
+            </span>
+            gymia<span className="brand-dot">.</span>
+          </Link>
+          <Link href="/" className="ios-utility-pill">
+            <ArrowLeft size={14} /> Inicio
+          </Link>
+        </div>
         <div>
           <span className="eyebrow">
-            {gymOwner ? 'EL ESPACIO DETRÁS DE TU GIMNASIO' : 'TU APP DE ENTRENAMIENTO PERSONAL'}
+            {isGym ? 'PORTAL PARA GIMNASIOS Y DUEÑOS' : 'PORTAL PARA USUARIOS Y ATLETAS'}
           </span>
-          {gymOwner ? (
+          {isGym ? (
             <>
               <h1>
-                Más movimiento.
+                Administra tu gym.
                 <br />
-                <em>Todo en orden.</em>
+                <em>Sin complicaciones.</em>
               </h1>
-              <p>Tu equipo, tus clientes, accesos por código y ventas en un mismo lugar.</p>
+              <p>
+                Importa clientes desde Excel, activa la pantalla Kiosco con bloqueo PIN, controla la
+                caja por turno y ve entradas y salidas de dinero al instante.
+              </p>
               <div className="auth-lines">
-                <span>01 / Recibe</span>
-                <span>02 / Administra</span>
-                <span>03 / Crece</span>
+                <span>01 / Kiosco PIN</span>
+                <span>02 / Caja por turno</span>
+                <span>03 / Excel y QR</span>
               </div>
             </>
           ) : (
@@ -126,39 +167,47 @@ export function AuthForm({
                 <em>A tu ritmo.</em>
               </h1>
               <p>
-                Lleva tus rutinas, entrenamientos, macros y asistencias — úsala hoy aunque tu
-                gimnasio todavía no esté en Gymia.
+                Lleva tus rutinas, comidas con macros automáticos, Coach GymIA, tu QR y tu @usuario
+                único — úsala hoy aunque tu gimnasio aún no esté en Gymia.
               </p>
               <div className="auth-lines">
                 <span>01 / Rutinas</span>
                 <span>02 / Nutrición</span>
-                <span>03 / Progreso</span>
+                <span>03 / Tu @usuario y QR</span>
               </div>
             </>
           )}
         </div>
         <small>
-          {gymOwner
-            ? 'HECHO PARA EL RITMO DE TU GIMNASIO'
-            : 'GRATIS PARA ENTRENAR · CON O SIN GIMNASIO REGISTRADO'}
+          {isGym
+            ? 'ACCESO EXCLUSIVO PARA DUEÑOS, RECEPCIÓN Y ENTRENADORES'
+            : 'ACCESO EXCLUSIVO PARA USUARIOS · CON O SIN GIMNASIO REGISTRADO'}
         </small>
       </section>
+
       <section className="auth-content">
         <div className="auth-card">
-          <span className="eyebrow">BIENVENIDO A GYMIA</span>
+          <div className="auth-portal-badge">
+            {isGym ? <Building2 size={15} /> : <UserRound size={15} />}
+            <span>{isGym ? 'Acceso Dueños y Personal' : 'Acceso Usuarios / Atletas'}</span>
+          </div>
           <h2>
             {register
-              ? gymOwner
+              ? isGym
                 ? 'Registra tu gimnasio'
-                : 'Crea tu cuenta gratis'
-              : 'Qué gusto verte'}
+                : 'Crea tu cuenta de usuario'
+              : isGym
+                ? 'Panel de tu gimnasio'
+                : 'Qué gusto verte'}
           </h2>
           <p>
             {register
-              ? gymOwner
-                ? 'Paso 1 de 2. Crea tu cuenta de dueño; después configurarás tu gimnasio y podrás importar tu lista de clientes.'
-                : 'Empieza a registrar tus rutinas, comidas y visitas al gym. Si tu gimnasio usa Gymia, podrás vincular tu cuenta cuando quieras.'
-              : 'Inicia sesión para ver tus rutinas, comidas y progreso de hoy.'}
+              ? isGym
+                ? 'Paso 1 de 2. Crea tu cuenta de dueño; enseguida darás nombre a tu gimnasio y podrás importar tu lista de Excel.'
+                : 'Crea tu cuenta personal gratis para rutinas, nutrición, Coach GymIA y visitas al gym.'
+              : isGym
+                ? 'Inicia sesión con tu cuenta de Dueño, Recepcionista o Entrenador.'
+                : 'Inicia sesión para ver tus rutinas, comidas y progreso de hoy.'}
           </p>
           <form onSubmit={submit}>
             {register && (
@@ -225,6 +274,12 @@ export function AuthForm({
                 {error}
               </p>
             )}
+            {wrongPortalHref && (
+              <Link className="button secondary wide" href={wrongPortalHref}>
+                {isGym ? 'Ir al acceso de Usuarios' : 'Ir al acceso de Gimnasios'}{' '}
+                <ArrowRight size={16} />
+              </Link>
+            )}
             {verificationUrl && (
               <Link className="text-button" href={verificationUrl}>
                 Ir a verificar mi correo
@@ -239,42 +294,54 @@ export function AuthForm({
               {busy
                 ? 'Un momento…'
                 : register
-                  ? gymOwner
+                  ? isGym
                     ? 'Crear cuenta de dueño'
-                    : 'Crear cuenta'
-                  : 'Entrar'}
+                    : 'Crear cuenta gratis'
+                  : isGym
+                    ? 'Entrar a mi gimnasio'
+                    : 'Entrar a mi app'}
               <ArrowRight size={18} />
             </button>
           </form>
-          {!register && (
+
+          {register ? (
+            <p className="auth-switch">
+              ¿Ya tienes cuenta?{' '}
+              <Link href={isGym ? '/gimnasio/login' : '/login'}>Inicia sesión aquí</Link>
+            </p>
+          ) : (
             <div className="personal-signup-callout">
               <div>
-                <span className="eyebrow">PARA QUIEN ENTRENA</span>
-                <h3>¿Primera vez en Gymia?</h3>
+                <span className="eyebrow">{isGym ? 'NUEVO GIMNASIO' : '¿PRIMERA VEZ AQUÍ?'}</span>
+                <h3>{isGym ? '¿Aún no registras tu gimnasio?' : 'Crea tu cuenta gratis'}</h3>
                 <p>
-                  Crea tu espacio personal gratis: rutinas, cronómetro, macros y visitas al gym,
-                  aunque tu gimnasio no esté registrado.
+                  {isGym
+                    ? 'Empieza gratis hoy, importa tus clientes de Excel y activa tu pantalla Kiosco.'
+                    : 'Guarda tus rutinas, macros, foto de perfil y visitas al gym, con o sin gimnasio registrado.'}
                 </p>
               </div>
-              <Link href="/register" className="button primary wide">
-                Crear cuenta personal <ArrowRight size={18} />
+              <Link
+                href={isGym ? '/gimnasio/registro' : '/register'}
+                className="button secondary wide"
+              >
+                {isGym ? 'Registrar mi gimnasio' : 'Crear cuenta personal'}{' '}
+                <ArrowRight size={17} />
               </Link>
             </div>
           )}
-          {!gymOwner && (
-            <div className="gym-signup">
-              <h3>¿Administras un gimnasio?</h3>
-              <p>Registra tu gimnasio para gestionar clientes, accesos por teclado y ventas.</p>
-              <Link href="/register?gym=1" className="button secondary wide">
-                Registrar mi gimnasio <ArrowRight size={18} />
-              </Link>
-            </div>
-          )}
-          {register && (
-            <p className="auth-switch">
-              ¿Ya tienes cuenta? <Link href="/login">Inicia sesión</Link>
-            </p>
-          )}
+
+          <p className="auth-switch">
+            {isGym ? (
+              <>
+                ¿Eres usuario o atleta? <Link href="/login">Entra en Acceso Usuarios</Link>
+              </>
+            ) : (
+              <>
+                ¿Eres dueño o trabajas en un gym?{' '}
+                <Link href="/gimnasio/login">Entra en Acceso Gimnasios</Link>
+              </>
+            )}
+          </p>
         </div>
       </section>
     </main>

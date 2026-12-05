@@ -1,5 +1,12 @@
+import { redirect } from 'next/navigation';
 import { AuthForm } from '@/components/auth-form';
-export default async function Page({ searchParams }: { searchParams: Promise<{ gym?: string }> }) {
+
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ gym?: string }>;
+}) {
   const { gym } = await searchParams;
-  return <AuthForm register gymOwner={gym === '1'} />;
+  if (gym === '1') redirect('/gimnasio/registro');
+  return <AuthForm register portal="user" />;
 }

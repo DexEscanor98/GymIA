@@ -735,12 +735,6 @@ export function PersonalDashboard({
     return Math.ceil(diff / 86_400_000);
   }, [data]);
 
-  const isStaffSomewhere = useMemo(
-    () =>
-      data?.gymLinks.some((g) => ['OWNER', 'RECEPTION', 'TRAINER'].includes(g.role)) || false,
-    [data],
-  );
-
   const openRoutineEditor = (routine?: Payload['routines'][number]) => {
     if (routine) {
       setEditingRoutineId(routine.id);
@@ -998,12 +992,6 @@ export function PersonalDashboard({
         </nav>
 
         <div className="athlete-top-actions">
-          {isStaffSomewhere && (
-            <Link className="ios-utility-pill" href="/gym">
-              <Building2 size={15} />
-              <span>Panel gym</span>
-            </Link>
-          )}
           <button
             type="button"
             className="athlete-profile-trigger"
@@ -2688,9 +2676,6 @@ export function PersonalDashboard({
                           >
                             <QrCode size={17} /> Mostrar mi QR
                           </button>
-                          <Link className="button secondary" href="/gym">
-                            Abrir portal del gym
-                          </Link>
                         </div>
                       </div>
 
@@ -3297,12 +3282,7 @@ export function PersonalDashboard({
         )}
 
         <footer className="personal-footer">
-          Tu cuenta personal es tuya y funciona con o sin gimnasio registrado.{' '}
-          {!isStaffSomewhere && (
-            <>
-              ¿Administras un gimnasio? <Link href="/setup-gym">Configura tu negocio aquí</Link>.
-            </>
-          )}
+          Tu cuenta personal de Gymia es tuya y funciona con o sin gimnasio registrado.
         </footer>
       </div>
 
