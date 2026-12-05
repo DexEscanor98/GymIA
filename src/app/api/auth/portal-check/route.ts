@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { ensure } from '@/lib/domain';
 import { errorResponse, json } from '@/server/http';
+import { isSuperAdminRecord } from '@/server/super-admin';
 
 export async function GET(request: Request) {
   try {
@@ -10,7 +11,22 @@ export async function GET(request: Request) {
     ensure(session, 'Inicia sesión para continuar.', 401);
 
     const portal = new URL(request.url).searchParams.get('portal');
-    ensure(portal === 'user' || portal === 'gym', 'Portal no válido.', 400);
+    ensure(portal === 'user' || portal === 'gym' || portal === 'admin', 'Portal no válido.', 400);
+
+    if (portal === 'admin') {
+      const user = await db.user.findUnique({
+        where: { id: session.user.id },
+        select: { email: true, isSuperAdmin: true },
+      });
+      if (!user || !isSuperAdminRecord(user)) {
+        return json({
+          allowed: false,
+          redirectTo: '/login',
+          error: 'Esta cuenta no tiene permisos de Super Admin del sistema GymIA.',
+        });
+      }
+      return json({ allowed: true, destination: '/admin', role: 'SUPER_ADMIN' });
+    }
 
     const staffAccess = await db.access.findFirst({
       where: {

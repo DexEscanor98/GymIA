@@ -64,6 +64,7 @@ model User {
   pendingPhoneNumber String?
   image String?
   avatar UserAvatar?
+  isSuperAdmin Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sessions Session[]
