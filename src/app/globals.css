@@ -7482,3 +7482,767 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================================
+   Group Classes Liquid Glass Redesign (Apple iOS 27)
+   ============================================================================ */
+.gc-shell {
+  display: grid;
+  gap: 18px;
+}
+
+.gc-hero-panel {
+  display: grid;
+  gap: 16px;
+}
+
+.gc-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.gc-hero-head h2 {
+  margin: 4px 0 6px;
+}
+
+.gc-hero-head p {
+  margin: 0;
+  max-width: 640px;
+}
+
+.gc-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gc-kpi-pill {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gc-kpi-pill span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.gc-kpi-pill strong {
+  font-size: 26px;
+  line-height: 1.1;
+  color: #0f172a;
+}
+
+.gc-editor-panel {
+  border: 1px solid rgba(0, 113, 227, 0.22);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(248, 250, 252, 0.88));
+}
+
+.gc-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.gc-editor-head h3 {
+  margin: 4px 0 0;
+  font-size: 20px;
+}
+
+.gc-form {
+  display: grid;
+  gap: 18px;
+}
+
+.gc-form-section {
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.03);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  display: grid;
+  gap: 14px;
+}
+
+.gc-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #0f172a;
+}
+
+.gc-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gc-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.gc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gc-field span {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.gc-field input,
+.gc-field select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 15px;
+  box-sizing: border-box;
+}
+
+.gc-field input:focus,
+.gc-field select:focus {
+  outline: none;
+  border-color: var(--accent, #0071e3);
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.14);
+}
+
+.gc-schedule-box {
+  display: grid;
+  gap: 12px;
+}
+
+.gc-days-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.gc-weekday-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gc-day-pill {
+  min-width: 54px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.gc-day-pill.active {
+  background: #0071e3;
+  color: #ffffff;
+  border-color: #0071e3;
+  box-shadow: 0 6px 14px rgba(0, 113, 227, 0.25);
+}
+
+.gc-access-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.gc-access-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.gc-access-card strong {
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.gc-access-card small {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #64748b;
+}
+
+.gc-access-card.active {
+  border-color: #0071e3;
+  background: rgba(0, 113, 227, 0.06);
+  box-shadow: 0 4px 14px rgba(0, 113, 227, 0.12);
+}
+
+.gc-plan-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.gc-plan-picker-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.gc-plan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gc-plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gc-plan-chip.active {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+  color: #065f46;
+}
+
+.gc-chip-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gc-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gc-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 16px;
+}
+
+.gc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+}
+
+.gc-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gc-card-title-wrap h3 {
+  margin: 8px 0 0;
+  font-size: 19px;
+  color: #0f172a;
+}
+
+.gc-badges-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gc-card-icon-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.gc-meta-list {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: #475569;
+}
+
+.gc-meta-list span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.gc-access-line {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.gc-card-note {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.035);
+}
+
+.gc-capacity-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.gc-capacity-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #0071e3);
+  transition: width 0.25s ease;
+}
+
+.gc-capacity-fill.full {
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.gc-roster {
+  display: grid;
+  gap: 8px;
+}
+
+.gc-roster-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.gc-roster-list {
+  display: grid;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.gc-roster-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.gc-roster-person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gc-roster-person strong {
+  display: block;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gc-roster-person small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.gc-mini-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(0, 113, 227, 0.14);
+  color: #0071e3;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gc-roster-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.gc-empty-roster {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.gc-enroll-box {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(0, 113, 227, 0.05);
+  border: 1px solid rgba(0, 113, 227, 0.18);
+}
+
+.gc-enroll-box select {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  background: #ffffff;
+}
+
+.gc-override-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+}
+
+.gc-card-footer {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.gc-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 40px 24px;
+}
+
+.gc-empty-state h3 {
+  margin: 4px 0 0;
+}
+
+.gc-empty-state p {
+  max-width: 480px;
+  margin: 0 0 8px;
+}
+
+/* ============================================================================
+   Kiosk Full-Screen Floating Welcome / Expiry Overlay
+   (Works on any screen size from small tablets to large reception monitors)
+   ============================================================================ */
+.kiosk-snow-top {
+  z-index: 10002 !important;
+  pointer-events: none !important;
+}
+
+.kiosk-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vw, 40px);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  animation: kioskOverlayIn 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kiosk-fullscreen-overlay.tone-ok {
+  background: radial-gradient(circle at 50% 25%, rgba(16, 185, 129, 0.92), rgba(6, 78, 59, 0.96));
+}
+
+.kiosk-fullscreen-overlay.tone-warn {
+  background: radial-gradient(circle at 50% 25%, rgba(245, 158, 11, 0.94), rgba(146, 64, 14, 0.97));
+}
+
+.kiosk-fullscreen-overlay.tone-exit {
+  background: radial-gradient(circle at 50% 25%, rgba(37, 99, 235, 0.92), rgba(15, 23, 42, 0.96));
+}
+
+.kiosk-fullscreen-overlay.tone-deny {
+  background: radial-gradient(circle at 50% 25%, rgba(220, 38, 38, 0.94), rgba(127, 29, 29, 0.97));
+}
+
+.kiosk-fullscreen-card {
+  position: relative;
+  z-index: 10001;
+  width: min(760px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  padding: clamp(24px, 4vw, 44px);
+  border-radius: 34px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  animation: kioskCardPop 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.kiosk-fs-avatar {
+  width: clamp(92px, 16vw, 132px);
+  height: clamp(92px, 16vw, 132px);
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.kiosk-fs-avatar.tone-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #059669;
+  box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.16);
+}
+
+.kiosk-fs-avatar.tone-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+  box-shadow: 0 0 0 8px rgba(245, 158, 11, 0.2);
+}
+
+.kiosk-fs-avatar.tone-exit {
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+  box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.16);
+}
+
+.kiosk-fs-avatar.tone-deny {
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+  box-shadow: 0 0 0 8px rgba(220, 38, 38, 0.16);
+}
+
+.kiosk-fs-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kiosk-fs-status-pill {
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.kiosk-fs-status-pill.tone-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.kiosk-fs-status-pill.tone-warn {
+  background: rgba(245, 158, 11, 0.2);
+  color: #b45309;
+}
+
+.kiosk-fs-status-pill.tone-exit {
+  background: rgba(37, 99, 235, 0.14);
+  color: #1d4ed8;
+}
+
+.kiosk-fs-status-pill.tone-deny {
+  background: rgba(220, 38, 38, 0.14);
+  color: #b91c1c;
+}
+
+.kiosk-fs-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 5.2vw, 3.4rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: #0f172a;
+}
+
+.kiosk-fs-motivation {
+  margin: 0;
+  padding: 12px 20px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.045);
+  color: #1e293b;
+  font-size: clamp(1rem, 2.2vw, 1.35rem);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 600px;
+}
+
+.kiosk-fs-member-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 15px;
+  color: #475569;
+}
+
+.kiosk-fs-member-meta span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  font-weight: 600;
+}
+
+.kiosk-fs-message {
+  margin: 0;
+  font-size: clamp(0.98rem, 2vw, 1.2rem);
+  color: #334155;
+}
+
+.kiosk-fs-warning-box {
+  width: 100%;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #fef3c7, #fde68a);
+  border: 2px solid #f59e0b;
+  color: #92400e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: left;
+  box-shadow: 0 10px 24px rgba(245, 158, 11, 0.22);
+}
+
+.kiosk-fs-warning-box strong {
+  display: block;
+  font-size: clamp(1rem, 2.2vw, 1.25rem);
+}
+
+.kiosk-fs-warning-box small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kiosk-fs-footer {
+  width: 100%;
+  margin-top: 6px;
+  display: grid;
+  gap: 12px;
+}
+
+.kiosk-fs-countdown {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+
+.kiosk-fs-countdown-bar {
+  height: 100%;
+  width: 100%;
+  background: #0071e3;
+  transform-origin: left;
+  animation-name: kioskCountdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.kiosk-fs-btn {
+  width: 100%;
+  min-height: 50px;
+  font-size: 16px;
+}
+
+@keyframes kioskOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kioskCardPop {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes kioskCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (max-width: 780px) {
+  .gc-kpi-strip,
+  .gc-grid-2,
+  .gc-grid-3,
+  .gc-access-options,
+  .gc-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}

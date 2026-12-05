@@ -49,6 +49,49 @@ export function membershipAllows(
 ) {
   return membershipState(m, now) === 'Activa' && (m.allBranches || m.branchIds.includes(branchId));
 }
+export function memberCanJoinClass(
+  groupClass: { accessMode: string; allowedPlanIds: string[] },
+  memberships: {
+    status: string;
+    paid: boolean;
+    startsAt: Date;
+    endsAt: Date;
+    planId: string;
+    groupClasses?: boolean;
+  }[],
+  now = new Date(),
+): { allowed: boolean; reason?: string } {
+  const active = memberships.filter((m) => membershipState(m, now) === 'Activa');
+  if (!active.length) {
+    return {
+      allowed: false,
+      reason: 'Necesitas una membresía activa y pagada para vincularte a esta clase.',
+    };
+  }
+  if (groupClass.accessMode === 'ANY_ACTIVE') {
+    return { allowed: true };
+  }
+  if (groupClass.accessMode === 'SPECIFIC_PLANS') {
+    const ok = active.some((m) => groupClass.allowedPlanIds.includes(m.planId));
+    return ok
+      ? { allowed: true }
+      : {
+          allowed: false,
+          reason:
+            'Esta clase requiere un paquete específico del gimnasio que la incluya. Adquiérelo en recepción.',
+        };
+  }
+  const ok = active.some(
+    (m) => Boolean(m.groupClasses) || groupClass.allowedPlanIds.includes(m.planId),
+  );
+  return ok
+    ? { allowed: true }
+    : {
+        allowed: false,
+        reason:
+          'Tu membresía actual no incluye clases grupales. Adquiere un paquete con clases en recepción.',
+      };
+}
 export function freezeRemaining(endsAt: Date, now: Date) {
   ensure(endsAt > now, 'La membresía ya venció.');
   return endsAt.getTime() - now.getTime();

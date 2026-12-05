@@ -256,6 +256,7 @@ model Plan {
   priceCents Int
   days Int
   personalTraining Boolean @default(false)
+  groupClasses Boolean @default(false)
   allBranches Boolean @default(true)
   branchIds String[]
   active Boolean @default(true)
@@ -275,6 +276,7 @@ model Membership {
   priceCents Int @default(0)
   paidCents Int @default(0)
   personalTraining Boolean @default(false)
+  groupClasses Boolean @default(false)
   allBranches Boolean @default(true)
   branchIds String[]
   frozenAt DateTime?
@@ -649,9 +651,13 @@ model GroupClass {
   title String
   description String?
   room String?
-  startsAt DateTime
+  startsAt DateTime @default(now())
+  recurrenceDays String[] @default([])
+  scheduleTime String @default("")
   durationMinutes Int @default(60)
   capacity Int @default(20)
+  accessMode String @default("INCLUDED_IN_PLAN")
+  allowedPlanIds String[] @default([])
   cancelledAt DateTime?
   createdAt DateTime @default(now())
   tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Cascade)

@@ -1895,6 +1895,7 @@ export function Dashboard({
             <GroupClassesPanel
               w={w}
               branchId={branch}
+              staff={staff}
               busy={busy}
               onSaveClass={async (payload) => {
                 await quick('class.save', payload);
@@ -1902,8 +1903,8 @@ export function Dashboard({
               onCancelClass={async (id) => {
                 await quick('class.cancel', { id });
               }}
-              onBookMember={async (classId, memberId) => {
-                await quick('class.book', { classId, memberId });
+              onBookMember={async (classId, memberId, overridePackage) => {
+                await quick('class.book', { classId, memberId, overridePackage });
               }}
               onUnbookMember={async (classId, memberId) => {
                 await quick('class.unbook', { classId, memberId });
@@ -1944,6 +1945,12 @@ export function Dashboard({
                       <li>
                         <Check size={17} />
                         Una sesión personalizada por día
+                      </li>
+                    )}
+                    {p.groupClasses && (
+                      <li>
+                        <Check size={17} />
+                        Incluye acceso a clases grupales
                       </li>
                     )}
                     <li>

@@ -179,7 +179,10 @@ export async function workspace(c: Context, reportDay?: string) {
       where: {
         tenantId: c.tenantId,
         cancelledAt: null,
-        startsAt: { gte: new Date(Date.now() - DAY_MS) },
+        OR: [
+          { recurrenceDays: { isEmpty: false } },
+          { startsAt: { gte: new Date(Date.now() - DAY_MS) } },
+        ],
       },
       include: {
         bookings: {
@@ -188,8 +191,8 @@ export async function workspace(c: Context, reportDay?: string) {
           orderBy: { createdAt: 'asc' },
         },
       },
-      orderBy: { startsAt: 'asc' },
-      take: 60,
+      orderBy: [{ scheduleTime: 'asc' }, { startsAt: 'asc' }],
+      take: 80,
     }),
   ]);
   const [daySales, dayRefunds, weekSales, weekRefunds, weekMovements] = staff

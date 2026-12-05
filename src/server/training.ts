@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { allow, ensure, localDay, membershipState } from '@/lib/domain';
+import { allow, ensure, localDay, memberCanJoinClass, membershipState } from '@/lib/domain';
 import { transaction, audit, memberFor } from './common';
 import type { Context } from './context';
 export async function training(c: Context, action: string, input: unknown) {
@@ -14,16 +14,47 @@ export async function training(c: Context, action: string, input: unknown) {
           title: z.string().trim().min(2).max(90),
           description: z.string().trim().max(300).optional(),
           room: z.string().trim().max(60).optional(),
-          startsAt: z.iso.datetime(),
+          startsAt: z.iso.datetime().optional(),
+          recurrenceDays: z
+            .array(z.enum(['LUN', 'MAR', 'MIE', 'JUE', 'VIE', 'SAB', 'DOM']))
+            .max(7)
+            .default([]),
+          scheduleTime: z
+            .string()
+            .regex(/^([01]\d|2[0-3]):[0-5]\d$|^$/)
+            .default(''),
           durationMinutes: z.number().int().min(15).max(240).default(60),
           capacity: z.number().int().min(1).max(200).default(20),
+          accessMode: z
+            .enum(['INCLUDED_IN_PLAN', 'SPECIFIC_PLANS', 'ANY_ACTIVE'])
+            .default('INCLUDED_IN_PLAN'),
+          allowedPlanIds: z.array(z.string()).max(40).default([]),
         })
         .parse(input);
       ensure(
         await tx.branch.findFirst({ where: { id: d.branchId, tenantId: c.tenantId } }),
         'Sucursal inválida.',
       );
-      const startsAt = new Date(d.startsAt);
+      ensure(
+        d.recurrenceDays.length > 0 || Boolean(d.startsAt),
+        'Selecciona los días fijos de la clase o una fecha específica.',
+      );
+      if (d.recurrenceDays.length > 0) {
+        ensure(Boolean(d.scheduleTime), 'Indica el horario de la clase fija (ej. 07:00).');
+      }
+      if (d.accessMode === 'SPECIFIC_PLANS') {
+        ensure(
+          d.allowedPlanIds.length > 0,
+          'Selecciona al menos un paquete o membresía que incluya esta clase.',
+        );
+      }
+      if (d.allowedPlanIds.length > 0) {
+        const validPlans = await tx.plan.count({
+          where: { tenantId: c.tenantId, id: { in: d.allowedPlanIds } },
+        });
+        ensure(validPlans === new Set(d.allowedPlanIds).size, 'Uno de los paquetes seleccionados es inválido.');
+      }
+      const startsAt = d.startsAt ? new Date(d.startsAt) : new Date();
       ensure(!Number.isNaN(startsAt.getTime()), 'Fecha u hora inválida.');
       const trainerId = d.trainerId?.trim() || (c.role === 'TRAINER' ? c.userId : null);
       const payload = {
@@ -33,8 +64,12 @@ export async function training(c: Context, action: string, input: unknown) {
         description: d.description?.trim() || null,
         room: d.room?.trim() || null,
         startsAt,
+        recurrenceDays: Array.from(new Set(d.recurrenceDays)),
+        scheduleTime: d.scheduleTime,
         durationMinutes: d.durationMinutes,
         capacity: d.capacity,
+        accessMode: d.accessMode,
+        allowedPlanIds: Array.from(new Set(d.allowedPlanIds)),
       };
       if (d.id) {
         const existing = await tx.groupClass.findFirst({
@@ -66,7 +101,13 @@ export async function training(c: Context, action: string, input: unknown) {
       return updated;
     }
     if (action === 'class.book') {
-      const d = z.object({ classId: z.string().min(1), memberId: z.string().min(1) }).parse(input);
+      const d = z
+        .object({
+          classId: z.string().min(1),
+          memberId: z.string().min(1),
+          overridePackage: z.boolean().optional().default(false),
+        })
+        .parse(input);
       await memberFor(tx, c, d.memberId);
       const gc = await tx.groupClass.findFirst({
         where: { id: d.classId, tenantId: c.tenantId },
@@ -75,6 +116,14 @@ export async function training(c: Context, action: string, input: unknown) {
       ensure(gc && !gc.cancelledAt, 'Esta clase no está disponible.', 404);
       const already = gc.bookings.find((b) => b.memberId === d.memberId);
       if (already) return already;
+      const canOverride = d.overridePackage && ['OWNER', 'RECEPTION'].includes(c.role);
+      if (!canOverride) {
+        const memberMemberships = await tx.membership.findMany({
+          where: { tenantId: c.tenantId, memberId: d.memberId },
+        });
+        const check = memberCanJoinClass(gc, memberMemberships);
+        ensure(check.allowed, check.reason || 'El socio no tiene un paquete válido para esta clase.', 403);
+      }
       ensure(gc.bookings.length < gc.capacity, 'La clase alcanzó su cupo máximo.');
       const booking = await tx.groupClassBooking.upsert({
         where: { classId_memberId: { classId: gc.id, memberId: d.memberId } },

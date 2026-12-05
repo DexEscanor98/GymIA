@@ -123,8 +123,14 @@ type LinkedGym = {
     description: string | null;
     room: string | null;
     startsAt: string;
+    recurrenceDays?: string[];
+    scheduleTime?: string;
     durationMinutes: number;
     capacity: number;
+    accessMode?: string;
+    includedInPlans?: string[];
+    canJoin?: boolean;
+    blockReason?: string | null;
     bookedCount: number;
     myBooked: boolean;
   }[];
@@ -2765,37 +2771,66 @@ export function PersonalDashboard({
 
                     {gym.groupClasses && gym.groupClasses.length > 0 && (
                       <div style={{ marginTop: 18 }}>
-                        <span className="eyebrow">CLASES GRUPALES DISPONIBLES</span>
+                        <span className="eyebrow">CLASES GRUPALES DE TU GIMNASIO</span>
                         <div className="athlete-classes-grid" style={{ marginTop: 10 }}>
                           {gym.groupClasses.map((gc) => {
                             const full = gc.bookedCount >= gc.capacity && !gc.myBooked;
+                            const isFixed = (gc.recurrenceDays || []).length > 0;
+                            const dayLabels: Record<string, string> = {
+                              LUN: 'Lun',
+                              MAR: 'Mar',
+                              MIE: 'Mié',
+                              JUE: 'Jue',
+                              VIE: 'Vie',
+                              SAB: 'Sáb',
+                              DOM: 'Dom',
+                            };
+                            const scheduleLabel = isFixed
+                              ? `${(gc.recurrenceDays || []).map((d) => dayLabels[d] || d).join(' · ')} · ${gc.scheduleTime || ''}`
+                              : new Date(gc.startsAt).toLocaleString('es-MX', {
+                                  weekday: 'short',
+                                  day: 'numeric',
+                                  month: 'short',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                });
                             return (
                               <div key={gc.id} className="athlete-membership-box">
                                 <div className="athlete-row-between">
                                   <strong>{gc.title}</strong>
-                                  <span className={`badge ${gc.myBooked ? 'green' : full ? 'amber' : ''}`}>
+                                  <span
+                                    className={`badge ${
+                                      gc.myBooked ? 'green' : !gc.canJoin ? 'amber' : full ? 'amber' : ''
+                                    }`}
+                                  >
                                     {gc.myBooked
-                                      ? 'Reservada'
-                                      : `${gc.bookedCount}/${gc.capacity} lugares`}
+                                      ? 'Vinculado ✓'
+                                      : !gc.canJoin
+                                        ? 'Requiere paquete'
+                                        : `${gc.bookedCount}/${gc.capacity} lugares`}
                                   </span>
                                 </div>
                                 <small>
-                                  {new Date(gc.startsAt).toLocaleString('es-MX', {
-                                    weekday: 'short',
-                                    day: 'numeric',
-                                    month: 'short',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}{' '}
-                                  · {gc.durationMinutes} min
+                                  {scheduleLabel} · {gc.durationMinutes} min
                                   {gc.room ? ` · ${gc.room}` : ''}
                                 </small>
+                                {gc.includedInPlans && gc.includedInPlans.length > 0 && (
+                                  <small style={{ display: 'block', opacity: 0.85, marginTop: 2 }}>
+                                    Paquetes: {gc.includedInPlans.join(', ')}
+                                  </small>
+                                )}
                                 {gc.description && (
-                                  <small style={{ display: 'block', opacity: 0.8 }}>
+                                  <small style={{ display: 'block', opacity: 0.78, marginTop: 2 }}>
                                     {gc.description}
                                   </small>
                                 )}
-                                <div className="inline-actions" style={{ marginTop: 8 }}>
+                                {!gc.myBooked && !gc.canJoin && gc.blockReason && (
+                                  <div className="athlete-warn-pill" style={{ marginTop: 8 }}>
+                                    <Lock size={14} />
+                                    <span>{gc.blockReason}</span>
+                                  </div>
+                                )}
+                                <div className="inline-actions" style={{ marginTop: 10 }}>
                                   {gc.myBooked ? (
                                     <button
                                       type="button"
@@ -2804,13 +2839,13 @@ export function PersonalDashboard({
                                       onClick={() =>
                                         void sendAction(
                                           { action: 'class.unbook', classId: gc.id },
-                                          'Reserva cancelada.',
+                                          'Te desvinculaste de la clase.',
                                         )
                                       }
                                     >
-                                      Cancelar lugar
+                                      Salir de la clase
                                     </button>
-                                  ) : (
+                                  ) : gc.canJoin ? (
                                     <button
                                       type="button"
                                       className="button primary small"
@@ -2818,11 +2853,15 @@ export function PersonalDashboard({
                                       onClick={() =>
                                         void sendAction(
                                           { action: 'class.book', classId: gc.id },
-                                          `¡Lugar reservado en ${gc.title}!`,
+                                          `¡Te vinculaste a ${gc.title}!`,
                                         )
                                       }
                                     >
-                                      {full ? 'Clase llena' : 'Reservar lugar'}
+                                      {full ? 'Clase llena' : 'Vincularme a esta clase'}
+                                    </button>
+                                  ) : (
+                                    <button type="button" className="button secondary small" disabled>
+                                      <Lock size={14} /> Adquiere paquete en recepción
                                     </button>
                                   )}
                                 </div>

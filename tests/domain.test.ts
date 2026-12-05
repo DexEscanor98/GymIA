@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   membershipState,
   membershipAllows,
+  memberCanJoinClass,
   freezeRemaining,
   cashTotals,
   openStatus,
@@ -162,5 +163,44 @@ describe('precios SaaS y cobro anual (1 mes gratis)', () => {
     expect(planPriceCents('PREMIUM', 'ANNUAL')).toBe(saasPlans.PREMIUM.priceCents * 11);
     expect(personalPlusPricing.monthlyCents).toBe(9_900);
     expect(personalPlusPricing.annualCents).toBe(108_900);
+  });
+
+  it('valida acceso a clases grupales según membresía o paquete pagado', () => {
+    const now = new Date('2026-12-05T12:00:00Z');
+    const basicMem = {
+      status: 'ACTIVE',
+      paid: true,
+      startsAt: new Date(now.getTime() - DAY_MS),
+      endsAt: new Date(now.getTime() + 20 * DAY_MS),
+      planId: 'plan-basico',
+      groupClasses: false,
+    };
+    const vipMem = { ...basicMem, planId: 'plan-vip', groupClasses: true };
+
+    expect(
+      memberCanJoinClass({ accessMode: 'INCLUDED_IN_PLAN', allowedPlanIds: [] }, [basicMem], now)
+        .allowed,
+    ).toBe(false);
+    expect(
+      memberCanJoinClass({ accessMode: 'INCLUDED_IN_PLAN', allowedPlanIds: [] }, [vipMem], now)
+        .allowed,
+    ).toBe(true);
+    expect(
+      memberCanJoinClass(
+        { accessMode: 'SPECIFIC_PLANS', allowedPlanIds: ['plan-spinning'] },
+        [vipMem],
+        now,
+      ).allowed,
+    ).toBe(false);
+    expect(
+      memberCanJoinClass(
+        { accessMode: 'SPECIFIC_PLANS', allowedPlanIds: ['plan-vip'] },
+        [vipMem],
+        now,
+      ).allowed,
+    ).toBe(true);
+    expect(
+      memberCanJoinClass({ accessMode: 'ANY_ACTIVE', allowedPlanIds: [] }, [basicMem], now).allowed,
+    ).toBe(true);
   });
 });

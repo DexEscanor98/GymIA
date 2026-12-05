@@ -59,6 +59,7 @@ export async function commerce(c: Context, action: string, input: unknown) {
           priceCents: cents,
           days: z.number().int().min(1).max(1095),
           personalTraining: z.boolean(),
+          groupClasses: z.boolean().optional().default(false),
           allBranches: z.boolean(),
           branchIds: z.array(z.string()),
         })
@@ -259,6 +260,7 @@ export async function commerce(c: Context, action: string, input: unknown) {
             priceCents: p.priceCents,
             paidCents: initialPaid,
             personalTraining: p.personalTraining,
+            groupClasses: p.groupClasses,
             allBranches: p.allBranches,
             branchIds: p.branchIds,
           },

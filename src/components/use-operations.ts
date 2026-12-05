@@ -191,6 +191,12 @@ export function useOperations(
             value: p?.personalTraining || false,
           },
           {
+            name: 'groupClasses',
+            label: 'Incluye acceso a clases grupales (Spinning, Yoga, Funcional…)',
+            type: 'checkbox',
+            value: p?.groupClasses || false,
+          },
+          {
             name: 'allBranches',
             label: 'Acceso a todas las sucursales',
             type: 'checkbox',
@@ -209,6 +215,7 @@ export function useOperations(
           priceCents: cents(v.price),
           days: Number(v.days),
           personalTraining: v.personalTraining,
+          groupClasses: Boolean(v.groupClasses),
           allBranches: v.allBranches,
           branchIds: branches.filter((b) => v[`branch_${b.value}`]).map((b) => b.value),
         }),

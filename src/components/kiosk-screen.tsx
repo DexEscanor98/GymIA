@@ -196,7 +196,7 @@ export function KioskScreen() {
   // Keep keyboard focus locked onto the code input unless PIN modal or select is active
   useEffect(() => {
     const focusInput = () => {
-      if (pinModal || showQr) return;
+      if (pinModal || showQr || result) return;
       if (document.activeElement?.tagName !== 'SELECT') {
         inputRef.current?.focus();
       }
@@ -204,7 +204,28 @@ export function KioskScreen() {
     focusInput();
     window.addEventListener('click', focusInput);
     return () => window.removeEventListener('click', focusInput);
-  }, [workspace, pinModal, showQr]);
+  }, [workspace, pinModal, showQr, result]);
+
+  const dismissResult = useCallback(() => {
+    if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    setResult(null);
+    setTimeout(() => {
+      if (!pinModal && !showQr) inputRef.current?.focus();
+    }, 40);
+  }, [pinModal, showQr]);
+
+  // Allow instant dismissal of full-screen welcome overlay with Enter or Escape
+  useEffect(() => {
+    if (!result) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Enter') {
+        e.preventDefault();
+        dismissResult();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [result, dismissResult]);
 
   const submitCode = useCallback(
     async (rawCode: string) => {
@@ -253,9 +274,13 @@ export function KioskScreen() {
 
         if (entry.ok) void loadWorkspace();
 
+        const autoCloseMs = entry.warning ? 8000 : 5800;
         resetTimerRef.current = setTimeout(() => {
           setResult(null);
-        }, 6500);
+          setTimeout(() => {
+            if (!pinModal && !showQr) inputRef.current?.focus();
+          }, 40);
+        }, autoCloseMs);
       } catch (e) {
         setError(e instanceof Error ? e.message : 'No se pudo procesar el registro.');
       } finally {
@@ -406,7 +431,7 @@ export function KioskScreen() {
     >
       {/* Seasonal Christmas Snowfall Overlay on Check-in */}
       {holidaySnowEnabled && snowBurstKey > 0 && result?.ok && (
-        <div key={snowBurstKey} className="kiosk-snow-layer" aria-hidden="true">
+        <div key={snowBurstKey} className="kiosk-snow-layer kiosk-snow-top" aria-hidden="true">
           {snowflakes.map((flake) => (
             <span
               key={flake.id}
@@ -663,64 +688,13 @@ export function KioskScreen() {
             </div>
           )}
 
-          {result ? (
-            <div
-              key={`${result.timestamp}-${result.memberName || result.title}`}
-              className={`kiosk-feedback ${tone} kiosk-pop`}
-              role="status"
-              aria-live="assertive"
-            >
-              <div className="kiosk-feedback-icon">
-                {result.avatarUrl ? (
-                  <img
-                    src={result.avatarUrl}
-                    alt={result.memberName || 'Foto del socio'}
-                    className="kiosk-member-photo"
-                  />
-                ) : (
-                  <>
-                    {tone === 'ok' && <CheckCircle2 size={54} />}
-                    {tone === 'warn' && <AlertTriangle size={54} />}
-                    {tone === 'exit' && <LogOut size={50} />}
-                    {tone === 'deny' && <XCircle size={54} />}
-                  </>
-                )}
-              </div>
-              <div className="kiosk-feedback-body">
-                <h1>{result.title}</h1>
-                {result.motivation && (
-                  <p className="kiosk-motivation">
-                    <Sparkles size={16} /> {result.motivation}
-                  </p>
-                )}
-                {result.memberName && (
-                  <span className="kiosk-member-tag">
-                    {result.memberName}
-                    {result.accessCode ? ` · ID ${result.accessCode}` : ''}
-                    {result.planName ? ` · ${result.planName}` : ''}
-                  </span>
-                )}
-                <p>{result.message}</p>
-                {result.warning && (
-                  <div className="kiosk-expiry-alert">
-                    <AlertTriangle size={20} />
-                    <strong>
-                      {result.warning}
-                      {result.endsFormatted ? ` (vence el ${result.endsFormatted})` : ''}
-                    </strong>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="kiosk-idle-hint">
-              <p>
-                {holidaySnowEnabled ? '❄️ Felices fiestas · ' : ''}
-                Escribe tu <strong>@usuario</strong>, tu <strong>código corto</strong> o escanea tu{' '}
-                <strong>QR</strong>. Entrada y salida se detectan en automático.
-              </p>
-            </div>
-          )}
+          <div className="kiosk-idle-hint">
+            <p>
+              {holidaySnowEnabled ? '❄️ Felices fiestas · ' : ''}
+              Escribe tu <strong>@usuario</strong>, tu <strong>código corto</strong> o escanea tu{' '}
+              <strong>QR</strong>. Entrada y salida se detectan en automático.
+            </p>
+          </div>
         </div>
 
         {recentLog.length > 0 && (
@@ -746,6 +720,90 @@ export function KioskScreen() {
           </aside>
         )}
       </section>
+
+      {/* Full-Screen Floating Welcome / Expiry / Exit / Denied Overlay */}
+      {result && (
+        <div
+          key={`overlay-${result.timestamp}-${result.memberName || result.title}`}
+          className={`kiosk-fullscreen-overlay tone-${tone}`}
+          role="dialog"
+          aria-modal="true"
+          aria-live="assertive"
+          onClick={dismissResult}
+        >
+          <div className="kiosk-fullscreen-card" onClick={(e) => e.stopPropagation()}>
+            <div className={`kiosk-fs-avatar tone-${tone}`}>
+              {result.avatarUrl ? (
+                <img
+                  src={result.avatarUrl}
+                  alt={result.memberName || 'Foto del socio'}
+                  className="kiosk-fs-photo"
+                />
+              ) : (
+                <>
+                  {tone === 'ok' && <CheckCircle2 size={72} />}
+                  {tone === 'warn' && <AlertTriangle size={72} />}
+                  {tone === 'exit' && <LogOut size={66} />}
+                  {tone === 'deny' && <XCircle size={72} />}
+                </>
+              )}
+            </div>
+
+            <span className={`kiosk-fs-status-pill tone-${tone}`}>
+              {result.direction === 'EXIT'
+                ? 'SALIDA REGISTRADA'
+                : tone === 'warn'
+                  ? 'ENTRADA AUTORIZADA · AVISO IMPORTANTE'
+                  : result.ok
+                    ? 'ACCESO AUTORIZADO'
+                    : 'ACCESO DENEGADO'}
+            </span>
+
+            <h1 className="kiosk-fs-title">{result.title}</h1>
+
+            {result.motivation && (
+              <p className="kiosk-fs-motivation">
+                <Sparkles size={20} />
+                <span>{result.motivation}</span>
+              </p>
+            )}
+
+            {result.memberName && (
+              <div className="kiosk-fs-member-meta">
+                <strong>{result.memberName}</strong>
+                {result.accessCode && <span>ID {result.accessCode}</span>}
+                {result.planName && <span>{result.planName}</span>}
+              </div>
+            )}
+
+            <p className="kiosk-fs-message">{result.message}</p>
+
+            {result.warning && (
+              <div className="kiosk-fs-warning-box" role="alert">
+                <AlertTriangle size={28} />
+                <div>
+                  <strong>{result.warning}</strong>
+                  {result.endsFormatted && (
+                    <small>Fecha de vencimiento: {result.endsFormatted}</small>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="kiosk-fs-footer">
+              <div className="kiosk-fs-countdown">
+                <div
+                  className="kiosk-fs-countdown-bar"
+                  style={{ animationDuration: result.warning ? '8s' : '5.8s' }}
+                />
+              </div>
+              <button type="button" className="button primary kiosk-fs-btn" onClick={dismissResult}>
+                Listo · Siguiente persona
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* PIN Lock / Unlock Modal */}
       {pinModal && (

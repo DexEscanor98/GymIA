@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { Prisma } from '@/generated/prisma/client';
-import { AppError, DAY_MS, ensure, membershipState, openStatus } from '@/lib/domain';
+import { AppError, DAY_MS, ensure, memberCanJoinClass, membershipState, openStatus } from '@/lib/domain';
 import {
   expiringWarning,
   isValidUsername,
@@ -263,6 +263,7 @@ export async function GET() {
               appointments,
               gymNotifications,
               groupClasses,
+              gymPlans,
             ] =
               await Promise.all([
                 db.branch.findMany({
@@ -297,7 +298,10 @@ export async function GET() {
                   where: {
                     tenantId: tenant.id,
                     cancelledAt: null,
-                    startsAt: { gte: new Date(Date.now() - 2 * 3600_000) },
+                    OR: [
+                      { recurrenceDays: { isEmpty: false } },
+                      { startsAt: { gte: new Date(Date.now() - 2 * 3600_000) } },
+                    ],
                   },
                   include: {
                     bookings: {
@@ -305,8 +309,12 @@ export async function GET() {
                       select: { id: true, memberId: true, status: true },
                     },
                   },
-                  orderBy: { startsAt: 'asc' },
-                  take: 25,
+                  orderBy: [{ scheduleTime: 'asc' }, { startsAt: 'asc' }],
+                  take: 40,
+                }),
+                db.plan.findMany({
+                  where: { tenantId: tenant.id, active: true },
+                  select: { id: true, name: true, groupClasses: true },
                 }),
               ]);
             const firstBranchId = branches[0]?.id;
@@ -352,17 +360,36 @@ export async function GET() {
                   remainingMs: m.remainingMs ? m.remainingMs.toString() : null,
                 };
               }),
-              groupClasses: groupClasses.map((gc) => ({
-                id: gc.id,
-                title: gc.title,
-                description: gc.description,
-                room: gc.room,
-                startsAt: gc.startsAt,
-                durationMinutes: gc.durationMinutes,
-                capacity: gc.capacity,
-                bookedCount: gc.bookings.length,
-                myBooked: gc.bookings.some((b) => b.memberId === member.id),
-              })),
+              groupClasses: groupClasses.map((gc) => {
+                const eligibility = memberCanJoinClass(gc, member.memberships, now);
+                const matchingPlanNames =
+                  gc.accessMode === 'ANY_ACTIVE'
+                    ? ['Cualquier membresía activa']
+                    : gymPlans
+                        .filter(
+                          (p) =>
+                            gc.allowedPlanIds.includes(p.id) ||
+                            (gc.accessMode === 'INCLUDED_IN_PLAN' && p.groupClasses),
+                        )
+                        .map((p) => p.name);
+                return {
+                  id: gc.id,
+                  title: gc.title,
+                  description: gc.description,
+                  room: gc.room,
+                  startsAt: gc.startsAt,
+                  recurrenceDays: gc.recurrenceDays,
+                  scheduleTime: gc.scheduleTime,
+                  durationMinutes: gc.durationMinutes,
+                  capacity: gc.capacity,
+                  accessMode: gc.accessMode,
+                  includedInPlans: matchingPlanNames,
+                  canJoin: eligibility.allowed,
+                  blockReason: eligibility.reason || null,
+                  bookedCount: gc.bookings.length,
+                  myBooked: gc.bookings.some((b) => b.memberId === member.id),
+                };
+              }),
               appointments: appointments.map((a) => ({
                 id: a.id,
                 startsAt: a.startsAt,
@@ -1202,6 +1229,7 @@ export async function POST(request: Request) {
       ensure(gc, 'Clase no disponible.', 404);
       const member = await db.member.findFirst({
         where: { tenantId: gc.tenantId, userId: session.user.id },
+        include: { memberships: true },
       });
       ensure(member, 'No estás vinculado a este gimnasio.', 403);
       if (body.action === 'class.unbook') {
@@ -1213,6 +1241,13 @@ export async function POST(request: Request) {
       }
       const already = gc.bookings.some((b) => b.memberId === member.id);
       if (!already) {
+        const eligibility = memberCanJoinClass(gc, member.memberships);
+        ensure(
+          eligibility.allowed,
+          eligibility.reason ||
+            'Esta clase requiere una membresía o paquete del gimnasio que la incluya.',
+          403,
+        );
         ensure(gc.bookings.length < gc.capacity, 'Esta clase ya no tiene lugares disponibles.');
         await db.groupClassBooking.upsert({
           where: { classId_memberId: { classId: gc.id, memberId: member.id } },
