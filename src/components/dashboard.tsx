@@ -13,6 +13,7 @@ import {
   ClipboardList,
   Clock3,
   CreditCard,
+  Download,
   Dumbbell,
   FileSpreadsheet,
   Home,
@@ -20,13 +21,16 @@ import {
   LayoutDashboard,
   LogOut,
   MailCheck,
+  MessageCircle,
   Package,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Search,
   Settings2,
   ShieldCheck,
+  ShoppingCart,
   Users,
   Wallet,
   X,
@@ -36,7 +40,7 @@ import { es } from 'date-fns/locale/es';
 import { authClient } from '@/lib/auth-client';
 import { openStatus } from '@/lib/domain';
 import type { WorkspaceData, MemberData } from '@/lib/workspace-types';
-import { saasPlans } from '@/lib/saas-plans';
+import { planPriceCents, saasPlans, type BillingInterval } from '@/lib/saas-plans';
 import { useOperations } from './use-operations';
 import { OperationDialog } from './operation-dialog';
 import { QrScanner } from './qr-scanner';
@@ -45,6 +49,10 @@ import { PushNotifications } from './push-notifications';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
 import { OfflineSalesDesk } from './offline-sales-desk';
 import { ExcelImportDialog } from './excel-import-dialog';
+import { WhatsAppNoticesPanel } from './whatsapp-notices-panel';
+import { PosCartDialog } from './pos-cart-dialog';
+import { GroupClassesPanel } from './group-classes-panel';
+import { downloadCsvExcel, printCashCutReport, printThermalTicket } from '@/lib/export-reports';
 import {
   addOfflineSale,
   getOfflineSales,
@@ -71,6 +79,8 @@ const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', '
 const navigation = [
   ['overview', 'Resumen', LayoutDashboard],
   ['members', 'Clientes', Users],
+  ['whatsapp', 'Avisos WhatsApp', MessageCircle],
+  ['classes', 'Clases grupales', CalendarDays],
   ['plans', 'Membresías', CreditCard],
   ['products', 'Productos', Package],
   ['sales', 'Ventas', ArrowUpRight],
@@ -148,8 +158,11 @@ export function Dashboard({
     [qr, setQr] = useState<{ member: MemberData; url: string } | null>(null);
   const [legalCheckout, setLegalCheckout] = useState<{
     plan: Exclude<keyof typeof saasPlans, 'FREE'>;
+    billingInterval: BillingInterval;
     tenantId?: string;
   } | null>(null);
+  const [saasBillingInterval, setSaasBillingInterval] = useState<BillingInterval>('MONTHLY');
+  const [posCartOpen, setPosCartOpen] = useState(false);
   const [newGymDraft, setNewGymDraft] = useState<{ name: string; slug: string } | null>(null);
   const [excelImportOpen, setExcelImportOpen] = useState(false);
   const [quickCode, setQuickCode] = useState('');
@@ -359,6 +372,7 @@ export function Dashboard({
   }
   async function startCheckout(
     plan: Exclude<keyof typeof saasPlans, 'FREE'>,
+    billingInterval: BillingInterval,
     tenantId: string,
     acceptance: LegalAcceptanceInput,
   ) {
@@ -367,7 +381,7 @@ export function Dashboard({
       const response = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId, plan, acceptance }),
+        body: JSON.stringify({ tenantId, plan, billingInterval, acceptance }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'No se pudo iniciar el pago.');
@@ -379,17 +393,21 @@ export function Dashboard({
       setBusy(false);
     }
   }
-  function requestPlanCheckout(plan: Exclude<keyof typeof saasPlans, 'FREE'>, tenantId?: string) {
+  function requestPlanCheckout(
+    plan: Exclude<keyof typeof saasPlans, 'FREE'>,
+    tenantId?: string,
+    billingInterval: BillingInterval = saasBillingInterval,
+  ) {
     if (
       tenantId &&
       w?.saasSubscriptions[0]?.status === 'ACTIVE' &&
-      w.tenant.saasPlan !== plan &&
+      (w.tenant.saasPlan !== plan || w.saasSubscriptions[0]?.billingInterval !== billingInterval) &&
       !window.confirm(
         'Al continuar se cancelará la renovación del plan actual y se abrirá un nuevo cobro. El plan nuevo se activará cuando Mercado Pago confirme el pago; el actual seguirá vigente hasta el fin de su periodo pagado. ¿Continuar?',
       )
     )
       return;
-    setLegalCheckout({ plan, tenantId });
+    setLegalCheckout({ plan, billingInterval, tenantId });
   }
   async function confirmLegalCheckout(acceptance: LegalAcceptanceInput) {
     if (!legalCheckout) return;
@@ -409,7 +427,7 @@ export function Dashboard({
       if (!tenantId) throw new Error('No se encontró el gimnasio de la suscripción.');
       setLegalCheckout(null);
       setNewGymDraft(null);
-      await startCheckout(legalCheckout.plan, tenantId, acceptance);
+      await startCheckout(legalCheckout.plan, legalCheckout.billingInterval, tenantId, acceptance);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo preparar el pago.');
       await load();
@@ -487,13 +505,31 @@ export function Dashboard({
               Las alertas automáticas de gimnasio vacío o saturado y el pronóstico de horas pico aún
               no están disponibles. El historial muestra las entradas registradas.
             </p>
+            <div className="billing-cycle-toggle" role="group" aria-label="Periodicidad de cobro">
+              <button
+                type="button"
+                className={saasBillingInterval === 'MONTHLY' ? 'active' : ''}
+                onClick={() => setSaasBillingInterval('MONTHLY')}
+              >
+                Mensual
+              </button>
+              <button
+                type="button"
+                className={saasBillingInterval === 'ANNUAL' ? 'active' : ''}
+                onClick={() => setSaasBillingInterval('ANNUAL')}
+              >
+                Anual <span className="billing-save-pill">1 mes gratis</span>
+              </button>
+            </div>
             <div className="saas-plan-grid">
               {(
                 Object.entries(saasPlans) as [
                   keyof typeof saasPlans,
                   (typeof saasPlans)[keyof typeof saasPlans],
                 ][]
-              ).map(([key, plan]) => (
+              ).map(([key, plan]) => {
+                const shownCents = planPriceCents(key, saasBillingInterval);
+                return (
                 <button
                   className={`saas-plan-option ${selectedSaasPlan === key ? 'selected' : ''}`}
                   type="button"
@@ -503,26 +539,28 @@ export function Dashboard({
                 >
                   <span className="saas-plan-name">{plan.name}</span>
                   <strong>
-                    {plan.priceCents ? `$${(plan.priceCents / 100).toFixed(0)} MXN` : 'Gratis'}
+                    {shownCents ? `$${(shownCents / 100).toLocaleString('es-MX')} MXN` : 'Gratis'}
                   </strong>
-                  {plan.priceCents > 0 && <small>por mes</small>}
+                  {shownCents > 0 && (
+                    <small>{saasBillingInterval === 'ANNUAL' ? 'por año (1 mes gratis)' : 'por mes'}</small>
+                  )}
                   <small>
                     {plan.maxBranches} {plan.maxBranches === 1 ? 'sucursal' : 'sucursales'}
                   </small>
                   {key === 'FREE' ? (
-                    <small>30 clientes · 5 productos · 3 empleados · sin reportes ni avisos</small>
+                    <small>Hasta 20 clientes · 5 productos · 3 empleados · ideal para probar</small>
                   ) : plan.paidFeatures ? (
                     <small>
-                      Sin límite de clientes, productos y empleados · avisos de vencimiento e
-                      historial por hora
+                      Clientes, productos y empleados ilimitados · WhatsApp, clases, adeudos y reportes
                     </small>
                   ) : (
                     <small>
-                      Clientes y productos sin límite · hasta 3 empleados · sin avisos avanzados
+                      Hasta {plan.maxMembers} clientes · productos ilimitados · 3 empleados
                     </small>
                   )}
                 </button>
-              ))}
+                );
+              })}
             </div>
             <p className="muted">
               ¿Necesitas más de 10 sucursales o un plan a la medida?{' '}
@@ -549,7 +587,7 @@ export function Dashboard({
                 };
                 if (selectedSaasPlan !== 'FREE') {
                   setNewGymDraft(gymDetails);
-                  setLegalCheckout({ plan: selectedSaasPlan });
+                  setLegalCheckout({ plan: selectedSaasPlan, billingInterval: saasBillingInterval });
                   return;
                 }
                 const res = await fetch('/api/onboarding', {
@@ -616,7 +654,8 @@ export function Dashboard({
             open
             flow="GYM_SAAS"
             planName={saasPlans[legalCheckout.plan].name}
-            price={(saasPlans[legalCheckout.plan].priceCents / 100).toFixed(0)}
+            price={(planPriceCents(legalCheckout.plan, legalCheckout.billingInterval) / 100).toFixed(0)}
+            billingInterval={legalCheckout.billingInterval}
             released={legalCheckoutReady}
             busy={busy}
             onClose={() => {
@@ -676,6 +715,8 @@ export function Dashboard({
               label: trainer ? 'Mis aprendices' : 'Lista de clientes',
               badge: w.freezeRequests.length || undefined,
             },
+            ...(staff ? [{ id: 'whatsapp' as Page, label: 'Avisos WhatsApp' }] : []),
+            { id: 'classes' as Page, label: 'Clases grupales' },
             { id: 'training', label: 'Entrenamiento personal' },
           ],
     },
@@ -720,7 +761,7 @@ export function Dashboard({
       ? 'home'
       : page === 'access'
         ? 'access'
-        : page === 'members' || page === 'training'
+        : page === 'members' || page === 'whatsapp' || page === 'classes' || page === 'training'
           ? 'clients'
           : page === 'sales' || page === 'cash' || page === 'products' || page === 'plans'
             ? 'commerce'
@@ -753,6 +794,78 @@ export function Dashboard({
     }
     op.sell(kind, memberId);
   };
+  const guardedCart = () => {
+    if (!myShift) {
+      setToast(
+        `Primero abre tu turno de caja (${user.name} · ${roles[role]}) para abrir el carrito POS.`,
+      );
+      op.shiftOpen();
+      return;
+    }
+    setPosCartOpen(true);
+  };
+  const guardedPayDebt = (membership: MemberData['memberships'][number], name: string) => {
+    if (!myShift) {
+      setToast(
+        `Primero abre tu turno de caja (${user.name} · ${roles[role]}) para registrar un abono.`,
+      );
+      op.shiftOpen();
+      return;
+    }
+    op.payDebt(membership, name);
+  };
+  const exportMembersExcel = (mode: 'all' | 'debts') => {
+    const list =
+      mode === 'debts' ? w.members.filter((m) => (m.totalDebtCents || 0) > 0) : w.members;
+    downloadCsvExcel(
+      `${w.tenant.slug}-${mode === 'debts' ? 'adeudos' : 'clientes'}-${w.reportDay}.csv`,
+      [
+        'Nombre',
+        'Código corto',
+        'Usuario',
+        'Correo',
+        'Teléfono',
+        'Membresía',
+        'Estado',
+        'Vencimiento',
+        'Adeudo MXN',
+      ],
+      list.map((m) => {
+        const s =
+          m.memberships.find((x) => x.displayStatus === 'Activa' || x.displayStatus === 'Congelada') ||
+          m.memberships[0];
+        return [
+          m.name,
+          m.accessCode || '',
+          m.personUsername ? `@${m.personUsername}` : '',
+          m.email || '',
+          m.phone || '',
+          s?.planName || 'Sin membresía',
+          s?.displayStatus || 'Sin membresía',
+          s ? date(s.endsAt, 'yyyy-MM-dd') : '',
+          ((m.totalDebtCents || 0) / 100).toFixed(2),
+        ];
+      }),
+    );
+    setToast(`Exportación lista (${list.length} registros en formato Excel CSV).`);
+  };
+  const exportSalesExcel = () => {
+    downloadCsvExcel(
+      `${w.tenant.slug}-ventas-${w.reportDay}.csv`,
+      ['Fecha', 'Concepto', 'Cliente', 'Cantidad', 'Método', 'Referencia', 'Total MXN', 'Estado'],
+      w.sales.map((s) => [
+        date(s.createdAt, 'yyyy-MM-dd HH:mm'),
+        s.label,
+        s.memberId ? memberName(s.memberId) : 'Público general',
+        s.quantity,
+        s.method === 'CASH' ? 'Efectivo' : 'Transferencia',
+        s.reference || '',
+        (s.totalCents / 100).toFixed(2),
+        s.cancelledAt ? 'Cancelada' : 'Pagada',
+      ]),
+    );
+    setToast(`Se exportaron ${w.sales.length} ventas para Excel.`);
+  };
   const financialSeries = w.financialSeries || [];
   const maxMoneyBar = Math.max(
     100,
@@ -784,7 +897,9 @@ export function Dashboard({
       client ? 'Tu próximo entrenamiento empieza aquí' : `Hola, ${user.name.split(' ')[0]}`,
       'Todo tu gimnasio en un espacio abierto y fácil de operar.',
     ],
-    members: [trainer ? 'Mis aprendices' : 'Clientes', 'Socios, códigos cortos, Excel y membresías.'],
+    members: [trainer ? 'Mis aprendices' : 'Clientes', 'Socios, códigos cortos, Excel, adeudos y membresías.'],
+    whatsapp: ['Avisos WhatsApp', 'Envía recordatorios gratis en 1 clic o prepara tu API automática.'],
+    classes: ['Clases grupales', 'Spinning, funcional, yoga y control de cupos con reservas.'],
     plans: ['Membresías y paquetes', 'Crea y ajusta los planes de tu gimnasio.'],
     products: ['Productos e inventario', 'Control claro de precios y existencias.'],
     sales: ['Ventas', 'Cobros de productos, membresías y devoluciones.'],
@@ -1032,6 +1147,10 @@ export function Dashboard({
                     <FileSpreadsheet size={18} />
                     Importar Excel
                   </button>
+                  <button className="button secondary" onClick={() => exportMembersExcel('all')}>
+                    <Download size={17} />
+                    Exportar Excel
+                  </button>
                 </>
               )}
               {page === 'access' && staff && (
@@ -1062,14 +1181,52 @@ export function Dashboard({
               )}
               {page === 'sales' && (
                 <>
+                  <button className="button secondary" onClick={() => exportSalesExcel()}>
+                    <Download size={17} />
+                    Exportar Excel
+                  </button>
                   <button className="button secondary" onClick={() => guardedSell('MEMBERSHIP')}>
                     Vender membresía
                   </button>
-                  <button className="button primary" onClick={() => guardedSell('PRODUCT')}>
-                    <Plus size={18} />
-                    Nueva venta
+                  <button className="button primary" onClick={() => guardedCart()}>
+                    <ShoppingCart size={18} />
+                    Carrito POS
                   </button>
                 </>
+              )}
+              {page === 'cash' && staff && (
+                <button
+                  className="button secondary"
+                  onClick={() =>
+                    printCashCutReport({
+                      gymName: w.tenant.name,
+                      dayLabel: reportDay || w.reportDay,
+                      cashCents: w.dailyTotals.cash,
+                      transferCents: w.dailyTotals.transfer,
+                      netCents: w.dailyTotals.net,
+                      shifts: w.shifts.map((s) => ({
+                        staffName: `${employee(s.userId)} (${employeeRole(s.userId)})`,
+                        openedAt: date(s.openedAt, 'HH:mm'),
+                        closedAt: s.closedAt ? date(s.closedAt, 'HH:mm') : null,
+                        openingCents: s.openingCents,
+                        expectedCents: s.totals.expected,
+                        transferCents: s.totals.transfer,
+                        countedCents: s.countedCents,
+                      })),
+                      sales: w.sales.slice(0, 80).map((s) => ({
+                        label: s.label,
+                        dateLabel: date(s.createdAt),
+                        memberName: s.memberId ? memberName(s.memberId) : 'Público general',
+                        methodLabel: s.method === 'CASH' ? 'Efectivo' : 'Transferencia',
+                        totalCents: s.totalCents,
+                        cancelled: Boolean(s.cancelledAt),
+                      })),
+                    })
+                  }
+                >
+                  <Printer size={17} />
+                  Imprimir corte (PDF)
+                </button>
               )}
               {page === 'training' && (
                 <button
@@ -1160,14 +1317,14 @@ export function Dashboard({
                   <button
                     type="button"
                     className="ios-action-tile"
-                    onClick={() => guardedSell('PRODUCT')}
+                    onClick={() => guardedCart()}
                   >
                     <span className="ios-tile-orb">
-                      <Package size={20} />
+                      <ShoppingCart size={20} />
                     </span>
-                    <strong>Cobrar producto</strong>
+                    <strong>Carrito POS</strong>
                     <small>
-                      {myShift ? 'Agua, proteína o accesorios' : 'Requiere abrir tu caja'}
+                      {myShift ? 'Varios productos + ticket 80mm' : 'Requiere abrir tu caja'}
                     </small>
                   </button>
                   <Link className="ios-action-tile" href="/kiosco">
@@ -1644,6 +1801,9 @@ export function Dashboard({
                                   {s.displayStatus}
                                 </Badge>
                                 <small>{s.planName}</small>
+                                {(m.totalDebtCents || 0) > 0 && (
+                                  <Badge tone="red">Debe {money(m.totalDebtCents || 0)}</Badge>
+                                )}
                               </>
                             ) : (
                               <Badge>Sin membresía</Badge>
@@ -1678,6 +1838,11 @@ export function Dashboard({
                                     <button onClick={() => guardedSell('MEMBERSHIP', m.id)}>
                                       Vender / renovar membresía
                                     </button>
+                                    {s && (s.debtCents || 0) > 0 && (
+                                      <button onClick={() => guardedPayDebt(s, m.name)}>
+                                        Cobrar abono ({money(s.debtCents || 0)})
+                                      </button>
+                                    )}
                                     <button onClick={() => op.assign(m)}>Asignar entrenador</button>
                                     {s?.status === 'ACTIVE' && (
                                       <button onClick={() => op.freeze(s)}>
@@ -1712,6 +1877,41 @@ export function Dashboard({
                 )}
               </section>
             </>
+          )}
+          {page === 'whatsapp' && staff && (
+            <WhatsAppNoticesPanel
+              w={w}
+              owner={owner}
+              busy={busy}
+              onMarkSent={async (memberId, kind) => {
+                await quick('member.whatsappSent', { memberId, kind });
+              }}
+              onSaveConfig={async (payload) => {
+                await quick('whatsapp.config', payload);
+              }}
+            />
+          )}
+          {page === 'classes' && !client && (
+            <GroupClassesPanel
+              w={w}
+              branchId={branch}
+              busy={busy}
+              onSaveClass={async (payload) => {
+                await quick('class.save', payload);
+              }}
+              onCancelClass={async (id) => {
+                await quick('class.cancel', { id });
+              }}
+              onBookMember={async (classId, memberId) => {
+                await quick('class.book', { classId, memberId });
+              }}
+              onUnbookMember={async (classId, memberId) => {
+                await quick('class.unbook', { classId, memberId });
+              }}
+              onToggleAttend={async (bookingId, attended) => {
+                await quick('class.attend', { bookingId, attended });
+              }}
+            />
           )}
           {page === 'plans' && (
             <div className="plan-grid">
@@ -1833,9 +2033,36 @@ export function Dashboard({
                       </td>
                       <td>
                         {!s.cancelledAt && (
-                          <button className="text-button" onClick={() => op.cancelSale(s)}>
-                            Cancelar y devolver
-                          </button>
+                          <div className="inline-actions" style={{ gap: 10 }}>
+                            <button
+                              className="text-button"
+                              onClick={() =>
+                                printThermalTicket({
+                                  gymName: w.tenant.name,
+                                  branchName: w.branches.find((b) => b.id === branch)?.name,
+                                  folio: s.id.slice(-6).toUpperCase(),
+                                  dateLabel: date(s.createdAt),
+                                  customerName: s.memberId ? memberName(s.memberId) : undefined,
+                                  methodLabel: s.method === 'CASH' ? 'Efectivo' : 'Transferencia',
+                                  reference: s.reference,
+                                  items: [
+                                    {
+                                      label: s.label,
+                                      quantity: s.quantity,
+                                      unitCents: s.unitCents,
+                                      totalCents: s.totalCents,
+                                    },
+                                  ],
+                                  totalCents: s.totalCents,
+                                })
+                              }
+                            >
+                              <Printer size={14} /> Ticket
+                            </button>
+                            <button className="text-button" onClick={() => op.cancelSale(s)}>
+                              Cancelar y devolver
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -2410,13 +2637,36 @@ export function Dashboard({
                     confirmar el pago y el periodo ya pagado conserva su vigencia.
                   </p>
                 )}
+                <div className="billing-cycle-toggle" role="group" aria-label="Periodicidad de cobro">
+                  <button
+                    type="button"
+                    className={saasBillingInterval === 'MONTHLY' ? 'active' : ''}
+                    onClick={() => setSaasBillingInterval('MONTHLY')}
+                  >
+                    Mensual
+                  </button>
+                  <button
+                    type="button"
+                    className={saasBillingInterval === 'ANNUAL' ? 'active' : ''}
+                    onClick={() => setSaasBillingInterval('ANNUAL')}
+                  >
+                    Anual <span className="billing-save-pill">1 mes gratis</span>
+                  </button>
+                </div>
                 <div className="saas-plan-grid settings-plans">
                   {(
                     Object.entries(saasPlans) as [
                       keyof typeof saasPlans,
                       (typeof saasPlans)[keyof typeof saasPlans],
                     ][]
-                  ).map(([key, plan]) => (
+                  ).map(([key, plan]) => {
+                    const shownCents = planPriceCents(key, saasBillingInterval);
+                    const isSamePlanAndCycle =
+                      w.tenant.saasPlan === key &&
+                      (key === 'FREE' ||
+                        (w.saasSubscriptions[0]?.billingInterval || 'MONTHLY') ===
+                          saasBillingInterval);
+                    return (
                     <article
                       className={`settings-plan-card ${w.tenant.saasPlan === key ? 'current' : ''}`}
                       key={key}
@@ -2429,9 +2679,13 @@ export function Dashboard({
                       </div>
                       <div className="settings-plan-price">
                         <strong>
-                          {plan.priceCents ? `$${(plan.priceCents / 100).toFixed(0)}` : 'Gratis'}
+                          {shownCents ? `$${(shownCents / 100).toLocaleString('es-MX')}` : 'Gratis'}
                         </strong>
-                        {plan.priceCents > 0 && <span>MXN / mes</span>}
+                        {shownCents > 0 && (
+                          <span>
+                            MXN / {saasBillingInterval === 'ANNUAL' ? 'año (1 mes gratis)' : 'mes'}
+                          </span>
+                        )}
                       </div>
                       <div className="settings-plan-branches">
                         <strong>{plan.maxBranches}</strong>
@@ -2439,16 +2693,16 @@ export function Dashboard({
                       </div>
                       <p className="settings-plan-features">
                         {key === 'FREE'
-                          ? '30 clientes, 5 productos y 3 empleados. Sin avisos ni reportes de ocupación.'
+                          ? 'Hasta 20 clientes, 5 productos y 3 empleados. Ideal para probar GymIA.'
                           : plan.paidFeatures
-                            ? 'Clientes, productos y empleados sin límite. Incluye avisos de vencimiento e historial por hora.'
-                            : 'Clientes y productos sin límite, hasta 3 empleados y sin avisos avanzados.'}
+                            ? 'Clientes, productos y empleados ilimitados. Incluye WhatsApp, clases grupales, adeudos y reportes.'
+                            : `Hasta ${plan.maxMembers} clientes, productos ilimitados y hasta 3 empleados.`}
                       </p>
                       <button
-                        className={`button ${w.tenant.saasPlan === key ? 'secondary' : 'primary'} wide settings-plan-button`}
+                        className={`button ${isSamePlanAndCycle ? 'secondary' : 'primary'} wide settings-plan-button`}
                         disabled={
                           busy ||
-                          w.tenant.saasPlan === key ||
+                          isSamePlanAndCycle ||
                           (key === 'FREE' &&
                             w.tenant.saasPlan !== 'FREE' &&
                             w.saasSubscriptions[0]?.status === 'CANCELLED') ||
@@ -2460,21 +2714,22 @@ export function Dashboard({
                             ? void cancelPlan(w.tenant.id)
                             : key === 'FREE'
                               ? void quick('tenant.plan', { saasPlan: key })
-                              : requestPlanCheckout(key, w.tenant.id)
+                              : requestPlanCheckout(key, w.tenant.id, saasBillingInterval)
                         }
                       >
-                        {w.tenant.saasPlan === key
+                        {isSamePlanAndCycle
                           ? 'Plan actual'
                           : key === 'FREE'
                             ? w.saasSubscriptions[0]?.status === 'CANCELLED'
                               ? 'Renovación cancelada'
                               : 'Cancelar renovación'
                             : w.saasSubscriptions[0]?.status === 'ACTIVE'
-                              ? `Cambiar a ${plan.name}`
+                              ? `Cambiar a ${plan.name} (${saasBillingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'})`
                               : 'Elegir plan'}
                       </button>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
                 {['PENDING', 'PAST_DUE'].includes(w.saasSubscriptions[0]?.status || '') && (
                   <div className="settings-payment-state">
@@ -2694,6 +2949,26 @@ export function Dashboard({
           </p>
         </dialog>
       )}
+      <PosCartDialog
+        open={posCartOpen}
+        w={w}
+        branchName={w.branches.find((b) => b.id === branch)?.name}
+        busy={busy}
+        onClose={() => setPosCartOpen(false)}
+        onCheckout={async (payload) => {
+          try {
+            const res = (await run('sale.cart', {
+              ...payload,
+              idempotencyKey: crypto.randomUUID(),
+            })) as { ticketCode: string; totalCents: number };
+            setToast(`Venta registrada (${res.ticketCode}).`);
+            return res;
+          } catch (e) {
+            setToast(e instanceof Error ? e.message : 'No se pudo completar el cobro.');
+            return null;
+          }
+        }}
+      />
       <ExcelImportDialog
         open={excelImportOpen}
         tenantId={w.tenant.id}
@@ -2705,7 +2980,8 @@ export function Dashboard({
           open
           flow="GYM_SAAS"
           planName={saasPlans[legalCheckout.plan].name}
-          price={(saasPlans[legalCheckout.plan].priceCents / 100).toFixed(0)}
+          price={(planPriceCents(legalCheckout.plan, legalCheckout.billingInterval) / 100).toFixed(0)}
+          billingInterval={legalCheckout.billingInterval}
           released={legalCheckoutReady}
           busy={busy}
           onClose={() => setLegalCheckout(null)}

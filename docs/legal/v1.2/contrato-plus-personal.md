@@ -16,7 +16,7 @@ La aplicación, chatbot y contenido son herramientas de organización y educaci�
 
 ## 3. Precio, pago e inicio
 
-El precio de referencia a esta versión es **$99 MXN por mes**, salvo que el checkout muestre un precio distinto antes de aceptar. Se cobra en pesos mexicanos mediante Mercado Pago, conforme al método habilitado por este. Gymia no guarda el número completo ni el código de seguridad de tarjetas. Plus se habilita cuando el primer pago es confirmado; un pago pendiente no activa beneficios.
+El precio de referencia a esta versión es **$99 MXN por mes o $1,089 MXN por año (1 mes gratis)**, salvo que el checkout muestre un precio distinto antes de aceptar. Se cobra en pesos mexicanos mediante Mercado Pago, conforme al método habilitado por este. Gymia no guarda el número completo ni el código de seguridad de tarjetas. Plus se habilita cuando el primer pago es confirmado; un pago pendiente no activa beneficios.
 
 La persona autoriza el cobro mensual recurrente solo mediante aceptación expresa en el checkout. Antes de pagar se le informa monto, ciclo y próxima fecha de cobro. Gymia enviará un aviso al menos cinco días naturales antes de la renovación y permitirá cancelar de inmediato y sin penalización los cargos futuros.
 

@@ -30,6 +30,7 @@ export async function saveSubscriptionAcceptance(input: {
   flow: 'GYM_SAAS' | 'PERSONAL_PLUS';
   plan: string;
   amountCents: number;
+  billingInterval?: 'MONTHLY' | 'ANNUAL';
 }) {
   const contractVersion =
     input.flow === 'GYM_SAAS'
@@ -96,7 +97,7 @@ export async function saveSubscriptionAcceptance(input: {
       plan: input.plan,
       amountCents: input.amountCents,
       currency: 'MXN',
-      billingInterval: 'MONTHLY',
+      billingInterval: input.billingInterval ?? 'MONTHLY',
       evidence: {
         checkboxChecked: true,
         acceptedByUserId: input.userId,
@@ -104,7 +105,7 @@ export async function saveSubscriptionAcceptance(input: {
         plan: input.plan,
         amountCents: input.amountCents,
         currency: 'MXN',
-        interval: 'MONTHLY',
+        interval: input.billingInterval ?? 'MONTHLY',
       },
     })),
   });

@@ -20,7 +20,7 @@ Gymia es una herramienta tecnológica. El Cliente empresarial continúa siendo r
 
 ## 3. Plan, precio e inicio
 
-El pedido electrónico individualiza el plan, número máximo de sucursales, precio mensual en pesos mexicanos, impuestos aplicables, periodicidad, fecha del primer cargo, funciones y límites vigentes. Los precios de referencia de esta versión son: **Gratis $0; Lite $150 MXN/mes; Básico $370 MXN/mes; Estándar $579 MXN/mes; Premium $891 MXN/mes**. El precio mostrado en el checkout prevalece para ese pedido y no incluye cargos que no hayan sido informados previamente.
+El pedido electrónico individualiza el plan, número máximo de sucursales, precio en pesos mexicanos, impuestos aplicables, periodicidad (mensual o anual con 1 mes de bonificación), fecha del primer cargo, funciones y límites vigentes. Los precios de referencia de esta versión son: **Gratis $0; Lite $299 MXN/mes ($3,289 MXN/año); Básico $499 MXN/mes ($5,489 MXN/año); Estándar $999 MXN/mes ($10,989 MXN/año); Premium $1,899 MXN/mes ($20,889 MXN/año)**. El precio mostrado en el checkout prevalece para ese pedido y no incluye cargos que no hayan sido informados previamente.
 
 El plan pagado comienza cuando Mercado Pago confirma la autorización y el primer pago aprobado. Un intento, autorización pendiente, transferencia sin acreditar o retorno del navegador no basta para activar funciones. Gymia no almacena los datos completos de tarjeta; Mercado Pago procesa el pago conforme a sus propios términos y avisos.
 

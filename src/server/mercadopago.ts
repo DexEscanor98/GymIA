@@ -70,9 +70,9 @@ export async function reconcilePreapproval(tenantId: string, preapprovalId: stri
     return 'unavailable' as const;
 
   const approvedAt = new Date();
-  const periodEnd = remote.next_payment_date
-    ? new Date(remote.next_payment_date)
-    : new Date(new Date().setMonth(new Date().getMonth() + 1));
+  const fallbackEnd = new Date(approvedAt);
+  fallbackEnd.setMonth(fallbackEnd.getMonth() + (local.billingInterval === 'ANNUAL' ? 12 : 1));
+  const periodEnd = remote.next_payment_date ? new Date(remote.next_payment_date) : fallbackEnd;
   const providerPaymentId = String(invoice.payment?.id || invoice.id);
 
   await db.$transaction(async (tx) => {

@@ -23,6 +23,7 @@ import {
 } from '../src/server/excel-import';
 import { hashRouteSlug, openUrlToken, sealUrlToken } from '../src/lib/url-hash';
 import { searchLocalFoods } from '../src/lib/foods-catalog';
+import { personalPlusPricing, planPriceCents, saasPlans } from '../src/lib/saas-plans';
 describe('reglas del gimnasio', () => {
   const now = new Date('2026-09-18T18:00:00Z');
   const active = {
@@ -148,5 +149,18 @@ describe('hasheo de URLs y búsqueda nutricional estimada', () => {
     expect(items[0].calories).toBeGreaterThan(100);
     expect(items[0].proteinGrams).toBeGreaterThan(20);
     expect(items[0].source).toContain('estimado');
+  });
+});
+
+describe('precios SaaS y cobro anual (1 mes gratis)', () => {
+  it('mantiene Básico en $499 MXN/mes y calcula anual exactamente a 11 meses', () => {
+    expect(saasPlans.BASIC.priceCents).toBe(49_900);
+    expect(planPriceCents('BASIC', 'MONTHLY')).toBe(49_900);
+    expect(planPriceCents('BASIC', 'ANNUAL')).toBe(49_900 * 11);
+    expect(planPriceCents('LITE', 'ANNUAL')).toBe(saasPlans.LITE.priceCents * 11);
+    expect(planPriceCents('STANDARD', 'ANNUAL')).toBe(saasPlans.STANDARD.priceCents * 11);
+    expect(planPriceCents('PREMIUM', 'ANNUAL')).toBe(saasPlans.PREMIUM.priceCents * 11);
+    expect(personalPlusPricing.monthlyCents).toBe(9_900);
+    expect(personalPlusPricing.annualCents).toBe(108_900);
   });
 });

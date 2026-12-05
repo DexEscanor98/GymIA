@@ -262,6 +262,15 @@ export function useOperations(
                   required: false,
                   hint: 'Opcional. Si lo dejas vacío, se calcula con la duración del plan.',
                 },
+                {
+                  name: 'paidAmount',
+                  label: 'Abono inicial MXN (opcional · deja vacío si paga completo)',
+                  type: 'number' as const,
+                  min: 1,
+                  step: '0.01',
+                  required: false,
+                  hint: 'Si abona menos del precio total, el resto quedará guardado como saldo pendiente.',
+                },
               ]),
           payment,
           { name: 'reference', label: 'Referencia de transferencia', required: false },
@@ -273,6 +282,10 @@ export function useOperations(
           quantity: kind === 'PRODUCT' ? Number(v.quantity) : 1,
           method: v.method,
           reference: v.reference || undefined,
+          paidCents:
+            kind === 'MEMBERSHIP' && v.paidAmount && Number(v.paidAmount) > 0
+              ? cents(v.paidAmount)
+              : undefined,
           startsAt:
             kind === 'MEMBERSHIP'
               ? fromZonedTime(String(v.startsAt), timezone).toISOString()
@@ -311,6 +324,29 @@ export function useOperations(
         true,
         'Cancelar venta',
       ),
+    payDebt: (m: MembershipData, memberName: string) => {
+      const key = crypto.randomUUID();
+      const debt = m.debtCents || 0;
+      open(
+        `Cobrar abono · ${memberName}`,
+        'debt.pay',
+        [
+          money('amount', `Importe del abono (debe $${(debt / 100).toFixed(2)})`, debt),
+          payment,
+          { name: 'reference', label: 'Referencia de transferencia', required: false },
+        ],
+        (v) => ({
+          membershipId: m.id,
+          amountCents: cents(v.amount),
+          method: v.method,
+          reference: v.reference || undefined,
+          idempotencyKey: key,
+        }),
+        `Saldo pendiente de ${m.planName}: $${(debt / 100).toFixed(2)} MXN. El abono se registra en tu turno de caja abierto.`,
+        false,
+        'Registrar abono',
+      );
+    },
     freeze: (m: MembershipData) =>
       open(
         'Congelar membresía',

@@ -12,6 +12,7 @@ export function LegalCheckoutDialog({
   flow,
   planName,
   price,
+  billingInterval = 'MONTHLY',
   released,
   busy,
   onClose,
@@ -21,6 +22,7 @@ export function LegalCheckoutDialog({
   flow: Flow;
   planName: string;
   price: string;
+  billingInterval?: 'MONTHLY' | 'ANNUAL';
   released: boolean;
   busy: boolean;
   onClose: () => void;
@@ -85,8 +87,12 @@ export function LegalCheckoutDialog({
         </button>
       </div>
       <div className="legal-order-summary">
-        <span>{planName}</span>
-        <strong>{price} <small>MXN / mes</small></strong>
+        <span>
+          {planName} · {billingInterval === 'ANNUAL' ? 'Plan anual (1 mes gratis)' : 'Plan mensual'}
+        </span>
+        <strong>
+          ${price} <small>MXN / {billingInterval === 'ANNUAL' ? 'año' : 'mes'}</small>
+        </strong>
         <p>El siguiente cobro se realizará en la fecha de renovación que muestre Mercado Pago.</p>
       </div>
       <div className="legal-doc-links">
@@ -116,9 +122,10 @@ export function LegalCheckoutDialog({
         <label>
           <input type="checkbox" checked={accepted.recurring} onChange={() => toggle('recurring')} />
           <span>
-            Autorizo expresamente el cobro automático recurrente de {price} MXN cada mes hasta que
-            cancele. Recibiré el aviso de renovación con al menos cinco días naturales y podré
-            cancelar de inmediato desde mi cuenta.
+            Autorizo expresamente el cobro automático recurrente de ${price} MXN cada{' '}
+            {billingInterval === 'ANNUAL' ? 'año' : 'mes'} hasta que cancele. Recibiré el aviso de
+            renovación con al menos cinco días naturales y podré cancelar de inmediato desde mi
+            cuenta.
           </span>
         </label>
       </div>

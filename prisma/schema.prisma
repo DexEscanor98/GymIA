@@ -136,6 +136,14 @@ model Tenant {
   subscriptionExpiresAt DateTime?
   capacity Int @default(80)
   comfortableCapacity Int @default(50)
+  whatsappMode String @default("FREE_LINK")
+  whatsappApiProvider String @default("")
+  whatsappApiUrl String @default("")
+  whatsappApiToken String @default("")
+  whatsappTemplateExpiring String @default("Hola {nombre}, te recordamos que tu membresía en {gym} vence en {dias} día(s) ({vence}). ¡Te esperamos para renovar!")
+  whatsappTemplateExpired String @default("Hola {nombre}, tu membresía en {gym} venció el {vence}. Renueva en recepción y sigue entrenando con todo.")
+  whatsappTemplateWelcome String @default("¡Bienvenido a {gym}, {nombre}! Ya puedes entrar con tu código {codigo} o tu usuario @{usuario}.")
+  whatsappTemplateDebt String @default("Hola {nombre}, tienes un saldo pendiente de {adeudo} en {gym}. Puedes abonarlo cuando gustes en recepción.")
   createdAt DateTime @default(now())
   accesses Access[]
   branches Branch[]
@@ -145,6 +153,7 @@ model Tenant {
   shifts Shift[]
   pushSubscriptions PushSubscription[]
   saasSubscriptions SaasSubscription[]
+  groupClasses GroupClass[]
 }
 
 // Immutable evidence of terms and subscription consent. References intentionally remain
@@ -175,6 +184,7 @@ model SaasSubscription {
   tenantId          String
   plan              SaasPlan
   status            SaasSubscriptionStatus @default(PENDING)
+  billingInterval   String                 @default("MONTHLY")
   amountCents       Int
   externalReference String                 @unique
   mpPreapprovalId   String?                @unique
@@ -229,10 +239,12 @@ model Member {
   preference String @default("ANY")
   qrToken String @unique @default(uuid())
   accessCode String?
+  lastWhatsappSentAt DateTime?
   createdAt DateTime @default(now())
   tenant Tenant @relation(fields:[tenantId],references:[id])
   memberships Membership[]
   appointments Appointment[]
+  classBookings GroupClassBooking[]
   @@unique([tenantId,userId])
   @@unique([tenantId,accessCode])
   @@index([tenantId,name])
@@ -260,6 +272,8 @@ model Membership {
   endsAt DateTime
   status MembershipStatus @default(ACTIVE)
   paid Boolean @default(true)
+  priceCents Int @default(0)
+  paidCents Int @default(0)
   personalTraining Boolean @default(false)
   allBranches Boolean @default(true)
   branchIds String[]
@@ -602,6 +616,7 @@ model AthleteSubscription {
   id String @id @default(cuid())
   profileId String
   status AthleteSubscriptionStatus @default(PENDING)
+  billingInterval String @default("MONTHLY")
   amountCents Int
   externalReference String @unique
   mpPreapprovalId String? @unique
@@ -624,4 +639,35 @@ model AthletePayment {
   createdAt DateTime @default(now())
   subscription AthleteSubscription @relation(fields:[subscriptionId], references:[id], onDelete:Cascade)
   @@index([subscriptionId, status])
+}
+
+model GroupClass {
+  id String @id @default(cuid())
+  tenantId String
+  branchId String
+  trainerId String?
+  title String
+  description String?
+  room String?
+  startsAt DateTime
+  durationMinutes Int @default(60)
+  capacity Int @default(20)
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+  tenant Tenant @relation(fields:[tenantId],references:[id],onDelete:Cascade)
+  bookings GroupClassBooking[]
+  @@index([tenantId,startsAt])
+}
+
+model GroupClassBooking {
+  id String @id @default(cuid())
+  tenantId String
+  classId String
+  memberId String
+  status String @default("BOOKED")
+  createdAt DateTime @default(now())
+  groupClass GroupClass @relation(fields:[classId],references:[id],onDelete:Cascade)
+  member Member @relation(fields:[memberId],references:[id],onDelete:Cascade)
+  @@unique([classId,memberId])
+  @@index([tenantId,memberId])
 }

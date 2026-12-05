@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { db } from '@/lib/db';
 import { auth } from '@/lib/auth';
 import { ensure } from '@/lib/domain';
+import { personalPlusPricing } from '@/lib/saas-plans';
 import { errorResponse, json, readBody, sameOrigin } from '@/server/http';
 import {
   legalAcceptanceSchema,
@@ -19,7 +20,16 @@ import {
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    const input = z.object({ acceptance: legalAcceptanceSchema }).parse(await readBody(request));
+    const input = z
+      .object({
+        billingInterval: z.enum(['MONTHLY', 'ANNUAL']).default('MONTHLY'),
+        acceptance: legalAcceptanceSchema,
+      })
+      .parse(await readBody(request));
+    const amountCents =
+      input.billingInterval === 'ANNUAL'
+        ? personalPlusPricing.annualCents
+        : personalPlusPricing.monthlyCents;
     const session = await auth.api.getSession({ headers: await headers() });
     ensure(session, 'Inicia sesión para continuar.', 401);
     await requireVerifiedContacts(session.user.id);
@@ -66,7 +76,9 @@ export async function POST(request: Request) {
       409,
     );
     const externalReference =
-      current?.status === 'PENDING' && current.checkoutUrl
+      current?.status === 'PENDING' &&
+      current.checkoutUrl &&
+      current.billingInterval === input.billingInterval
         ? current.externalReference
         : randomUUID();
     await saveSubscriptionAcceptance({
@@ -75,13 +87,23 @@ export async function POST(request: Request) {
       subscriptionReference: externalReference,
       flow: 'PERSONAL_PLUS',
       plan: 'GYMIA_PLUS',
-      amountCents: 9900,
+      amountCents,
+      billingInterval: input.billingInterval,
     });
-    if (current?.status === 'PENDING' && current.checkoutUrl)
+    if (
+      current?.status === 'PENDING' &&
+      current.checkoutUrl &&
+      current.billingInterval === input.billingInterval
+    )
       return json({ initPoint: current.checkoutUrl });
 
     const subscription = await db.athleteSubscription.create({
-      data: { profileId: profile.id, amountCents: 9900, externalReference },
+      data: {
+        profileId: profile.id,
+        billingInterval: input.billingInterval,
+        amountCents,
+        externalReference,
+      },
     });
     const origin = new URL(baseUrl).origin;
     const response = await fetch('https://api.mercadopago.com/preapproval', {
@@ -92,13 +114,13 @@ export async function POST(request: Request) {
         'X-Idempotency-Key': externalReference,
       },
       body: JSON.stringify({
-        reason: 'Gymia Plus personal',
+        reason: `Gymia Plus personal (${input.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'})`,
         external_reference: externalReference,
         payer_email: paymentPayerEmail(session.user.email),
         auto_recurring: {
-          frequency: 1,
+          frequency: input.billingInterval === 'ANNUAL' ? 12 : 1,
           frequency_type: 'months',
-          transaction_amount: 99,
+          transaction_amount: amountCents / 100,
           currency_id: 'MXN',
         },
         back_url: `${origin}/personal?payment=return`,

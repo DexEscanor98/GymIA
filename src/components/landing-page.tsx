@@ -4,7 +4,7 @@ import {
   ArrowRight,
   BarChart3,
   Building2,
-  Check,
+  CalendarDays,
   Dumbbell,
   FileSpreadsheet,
   HeartPulse,
@@ -12,6 +12,7 @@ import {
   Leaf,
   Lock,
   Mail,
+  MessageCircle,
   Monitor,
   QrCode,
   ShieldCheck,
@@ -20,10 +21,9 @@ import {
   UserRound,
   Wallet,
 } from 'lucide-react';
-import { saasPlans } from '@/lib/saas-plans';
+import { LandingPricing } from './landing-pricing';
 
 export function LandingPage() {
-  const gymPlans = Object.entries(saasPlans);
 
   return (
     <div className="landing-page">
@@ -148,10 +148,10 @@ export function LandingPage() {
               <span className="ios-tile-orb">
                 <Leaf size={20} />
               </span>
-              <h3>Nutrición automática y agua</h3>
+              <h3>Nutrición automática y escáner</h3>
               <p>
-                Busca un alimento, elige porciones y llena calorías y macros estimados al instante,
-                junto con tu contador de hidratación.
+                Busca un alimento o escanea su código de barras para llenar calorías y macros
+                estimados al instante, junto con tu hidratación diaria.
               </p>
             </article>
             <article className="landing-feature-card">
@@ -242,30 +242,30 @@ export function LandingPage() {
               <span className="ios-tile-orb">
                 <Wallet size={20} />
               </span>
-              <h3>Caja individual por empleado</h3>
+              <h3>Caja POS, tickets y adeudos</h3>
               <p>
-                No se permite cobrar sin abrir turno. Cada recepcionista o dueño abre y cierra su
-                propia caja bajo su sesión.
+                Carrito de varios productos, abonos y saldos pendientes, tickets térmicos
+                (58mm/80mm) y cortes de caja en Excel y PDF.
               </p>
             </article>
             <article className="landing-feature-card">
               <span className="ios-tile-orb">
-                <ShieldCheck size={20} />
+                <MessageCircle size={20} />
               </span>
-              <h3>Permisos separados por rol</h3>
+              <h3>Avisos WhatsApp y clases grupales</h3>
               <p>
-                Dueño administra todo; Recepción vende, cobra y registra accesos sin tocar ajustes;
-                Entrenador gestiona sus aprendices y sesiones.
+                Envía recordatorios por vencer o adeudo gratis en 1 clic por WhatsApp y gestiona
+                cupos de spinning, funcional o yoga con reservas desde la app.
               </p>
             </article>
             <article className="landing-feature-card">
               <span className="ios-tile-orb">
-                <Lock size={20} />
+                <CalendarDays size={20} />
               </span>
-              <h3>Listo para NFC y huella</h3>
+              <h3>Roles separados y listo para hardware</h3>
               <p>
-                Opera hoy con teclado y QR, preparado para conectar lectores NFC o biométricos
-                conforme crezca tu gimnasio.
+                Dueño, Recepción y Entrenador con permisos claros. Hoy opera con teclado y QR;
+                listo para NFC, huella y próxima app Windows (.exe).
               </p>
             </article>
           </div>
@@ -299,61 +299,8 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* Pricing */}
-        <section id="planes" className="landing-section">
-          <div className="landing-section-head">
-            <span className="eyebrow">PLANES TRANSPARENTES</span>
-            <h2>Empieza gratis y escala cuando lo necesites</h2>
-            <p>Sin contratos forzosos. Cancela la renovación en cualquier momento.</p>
-          </div>
-
-          <div className="landing-plans-split">
-            <article className="landing-glass-card">
-              <span className="eyebrow">PARA USUARIOS / ATLETAS</span>
-              <h3>Gratis · o Gymia Plus ($99 MXN/mes)</h3>
-              <ul className="landing-check-list">
-                <li>
-                  <Check size={16} /> Gratis: hasta 4 rutinas, macros, agua, Coach GymIA, QR y
-                  visitas.
-                </li>
-                <li>
-                  <Check size={16} /> Gymia Plus ($99 MXN/mes): rutinas ilimitadas e historial
-                  ampliado (90 días de comidas y 300 sesiones).
-                </li>
-                <li>
-                  <Check size={16} /> Funciona aunque tu gimnasio aún no esté registrado.
-                </li>
-              </ul>
-              <Link href="/register" className="button primary">
-                Crear mi cuenta gratis <ArrowRight size={16} />
-              </Link>
-            </article>
-
-            <article className="landing-glass-card">
-              <span className="eyebrow">PARA GIMNASIOS</span>
-              <h3>Planes por sucursal y crecimiento</h3>
-              <div className="landing-gym-tiers">
-                {gymPlans.map(([key, plan]) => (
-                  <div key={key} className="landing-tier-row">
-                    <div>
-                      <strong>{plan.name}</strong>
-                      <small>
-                        {plan.maxBranches} {plan.maxBranches === 1 ? 'sucursal' : 'sucursales'}
-                        {key === 'FREE' ? ' · hasta 30 clientes' : ' · clientes ilimitados'}
-                      </small>
-                    </div>
-                    <strong>
-                      {plan.priceCents ? `$${(plan.priceCents / 100).toFixed(0)} MXN/mes` : 'Gratis'}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-              <Link href="/gimnasio/registro" className="button primary">
-                Registrar mi gimnasio <ArrowRight size={16} />
-              </Link>
-            </article>
-          </div>
-        </section>
+        {/* Pricing (Interactive Monthly / Annual toggle) */}
+        <LandingPricing />
 
         {/* Contact */}
         <section id="contacto" className="landing-contact">

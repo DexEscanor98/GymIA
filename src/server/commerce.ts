@@ -141,6 +141,7 @@ export async function commerce(c: Context, action: string, input: unknown) {
           quantity: z.number().int().min(1).max(1000),
           method,
           reference: z.string().trim().max(100).optional(),
+          paidCents: z.number().int().min(1).max(100_000_000).optional(),
           startsAt: z.iso.datetime().optional(),
           endsAt: z.iso.datetime().optional(),
           offlineShiftId: z.string().optional(),
@@ -240,6 +241,12 @@ export async function commerce(c: Context, action: string, input: unknown) {
           !overlapping,
           'El cliente ya tiene una membresía en ese periodo o una congelada. Para renovar, elige el vencimiento actual como inicio.',
         );
+        const initialPaid =
+          d.paidCents !== undefined && d.paidCents < p.priceCents ? d.paidCents : p.priceCents;
+        ensure(
+          initialPaid <= p.priceCents,
+          'El abono inicial no puede ser mayor al precio del plan.',
+        );
         const m = await tx.membership.create({
           data: {
             tenantId: c.tenantId,
@@ -248,13 +255,16 @@ export async function commerce(c: Context, action: string, input: unknown) {
             planName: p.name,
             startsAt,
             endsAt,
+            paid: true,
+            priceCents: p.priceCents,
+            paidCents: initialPaid,
             personalTraining: p.personalTraining,
             allBranches: p.allBranches,
             branchIds: p.branchIds,
           },
         });
-        label = p.name;
-        unitCents = p.priceCents;
+        label = initialPaid < p.priceCents ? `${p.name} (Abono inicial)` : p.name;
+        unitCents = initialPaid;
         membershipId = m.id;
       }
       const sale = await tx.sale.create({
@@ -353,6 +363,154 @@ export async function commerce(c: Context, action: string, input: unknown) {
       });
       await audit(tx, c, action, sale.id, d);
       return result;
+    }
+    if (action === 'debt.pay') {
+      const d = z
+        .object({
+          membershipId: z.string().min(1),
+          amountCents: cents.positive(),
+          method,
+          reference: z.string().trim().max(100).optional(),
+          idempotencyKey: z.uuid(),
+        })
+        .parse(input);
+      const existing = await tx.sale.findUnique({
+        where: {
+          tenantId_idempotencyKey: { tenantId: c.tenantId, idempotencyKey: d.idempotencyKey },
+        },
+      });
+      if (existing) return existing;
+      ensure(
+        d.method !== 'TRANSFER' || d.reference,
+        'Confirma la transferencia e indica su referencia.',
+      );
+      const shift = await openShift(tx, c);
+      const membership = await tx.membership.findFirst({
+        where: { id: d.membershipId, tenantId: c.tenantId },
+      });
+      ensure(membership, 'Membresía no encontrada.', 404);
+      ensure(membership.status !== 'CANCELLED', 'No se puede abonar a una membresía cancelada.');
+      const debtCents = Math.max(0, membership.priceCents - membership.paidCents);
+      ensure(debtCents > 0, 'Esta membresía no tiene adeudo pendiente.');
+      ensure(
+        d.amountCents <= debtCents,
+        `El abono excede el saldo pendiente ($${(debtCents / 100).toFixed(2)}).`,
+      );
+      const newPaid = membership.paidCents + d.amountCents;
+      await tx.membership.update({
+        where: { id: membership.id },
+        data: { paidCents: newPaid, paid: true },
+      });
+      const sale = await tx.sale.create({
+        data: {
+          tenantId: c.tenantId,
+          shiftId: shift.id,
+          memberId: membership.memberId,
+          membershipId: membership.id,
+          label:
+            newPaid >= membership.priceCents
+              ? `Liquidación · ${membership.planName}`
+              : `Abono · ${membership.planName}`,
+          quantity: 1,
+          unitCents: d.amountCents,
+          totalCents: d.amountCents,
+          method: d.method,
+          reference: d.reference,
+          idempotencyKey: d.idempotencyKey,
+        },
+      });
+      await audit(tx, c, action, sale.id, {
+        membershipId: membership.id,
+        amountCents: d.amountCents,
+        remainingCents: Math.max(0, membership.priceCents - newPaid),
+      });
+      return sale;
+    }
+    if (action === 'sale.cart') {
+      const d = z
+        .object({
+          items: z
+            .array(
+              z.object({
+                productId: z.string().min(1),
+                quantity: z.number().int().min(1).max(1000),
+              }),
+            )
+            .min(1)
+            .max(30),
+          memberId: z.string().optional(),
+          method,
+          reference: z.string().trim().max(100).optional(),
+          idempotencyKey: z.uuid(),
+        })
+        .parse(input);
+      ensure(
+        d.method !== 'TRANSFER' || d.reference,
+        'Confirma la transferencia e indica su referencia.',
+      );
+      const shift = await openShift(tx, c);
+      if (d.memberId) await memberFor(tx, c, d.memberId);
+      const ticketCode = `T-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+      const refText = d.reference ? `${d.reference} · ${ticketCode}` : ticketCode;
+      const createdSales = [];
+      let grandTotalCents = 0;
+      for (let i = 0; i < d.items.length; i += 1) {
+        const line = d.items[i];
+        const lineKey = `${d.idempotencyKey}:${i}`;
+        const existing = await tx.sale.findUnique({
+          where: { tenantId_idempotencyKey: { tenantId: c.tenantId, idempotencyKey: lineKey } },
+        });
+        if (existing) {
+          createdSales.push(existing);
+          grandTotalCents += existing.totalCents;
+          continue;
+        }
+        const p = await tx.product.findFirst({
+          where: { id: line.productId, tenantId: c.tenantId, active: true },
+        });
+        ensure(p, 'Uno de los productos ya no está disponible.', 404);
+        ensure(p.stock >= line.quantity, `Existencias insuficientes para ${p.name}.`);
+        const updated = await tx.product.updateMany({
+          where: { id: p.id, tenantId: c.tenantId, stock: { gte: line.quantity } },
+          data: { stock: { decrement: line.quantity } },
+        });
+        ensure(updated.count === 1, `Existencias insuficientes para ${p.name}.`);
+        const totalCents = p.priceCents * line.quantity;
+        const sale = await tx.sale.create({
+          data: {
+            tenantId: c.tenantId,
+            shiftId: shift.id,
+            memberId: d.memberId,
+            productId: p.id,
+            label: p.name,
+            quantity: line.quantity,
+            unitCents: p.priceCents,
+            totalCents,
+            method: d.method,
+            reference: refText,
+            idempotencyKey: lineKey,
+          },
+        });
+        await tx.stockMovement.create({
+          data: {
+            tenantId: c.tenantId,
+            productId: p.id,
+            delta: -line.quantity,
+            kind: 'SALE',
+            reason: `Venta carrito (${ticketCode})`,
+            actorId: c.userId,
+            saleId: sale.id,
+          },
+        });
+        createdSales.push(sale);
+        grandTotalCents += totalCents;
+      }
+      await audit(tx, c, action, ticketCode, {
+        itemsCount: createdSales.length,
+        totalCents: grandTotalCents,
+        method: d.method,
+      });
+      return { ticketCode, totalCents: grandTotalCents, sales: createdSales };
     }
     throw new Error('Operación comercial desconocida');
   });

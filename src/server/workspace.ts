@@ -57,6 +57,7 @@ export async function workspace(c: Context, reportDay?: string) {
     stockMovements,
     tenants,
     saasSubscriptions,
+    groupClasses,
   ] = await Promise.all([
     db.branch.findMany({ where: { tenantId: c.tenantId } }),
     db.access.findMany({
@@ -174,6 +175,22 @@ export async function workspace(c: Context, reportDay?: string) {
           take: 5,
         })
       : [],
+    db.groupClass.findMany({
+      where: {
+        tenantId: c.tenantId,
+        cancelledAt: null,
+        startsAt: { gte: new Date(Date.now() - DAY_MS) },
+      },
+      include: {
+        bookings: {
+          where: { status: { not: 'CANCELLED' } },
+          include: { member: { select: { id: true, name: true, accessCode: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+      orderBy: { startsAt: 'asc' },
+      take: 60,
+    }),
   ]);
   const [daySales, dayRefunds, weekSales, weekRefunds, weekMovements] = staff
     ? await Promise.all([
@@ -258,22 +275,39 @@ export async function workspace(c: Context, reportDay?: string) {
       !currentUser.emailVerified && !currentUser.phoneNumberVerified,
     dailyTotals,
     financialSeries,
-    tenant: { ...tenantRecord, saasPlan: activePlan },
+    tenant: {
+      ...tenantRecord,
+      saasPlan: activePlan,
+      whatsappApiToken: c.role === 'OWNER' ? tenantRecord.whatsappApiToken : '',
+    },
     features,
     branches,
     tenants: tenants.map((t) => t.tenant),
     saasSubscriptions,
-    members: memberRows.map((m) => ({
-      ...m,
-      personPublicId: m.userId
-        ? (accesses.find((access) => access.userId === m.userId)?.user.publicId ?? null)
-        : null,
-      personUsername: m.userId
-        ? (accesses.find((access) => access.userId === m.userId)?.user.username ?? null)
-        : null,
-      ...(c.role === 'TRAINER' ? { email: null, phone: null, qrToken: '' } : {}),
-      memberships: m.memberships.map((s) => ({ ...s, displayStatus: membershipState(s) })),
-    })),
+    groupClasses,
+    members: memberRows.map((m) => {
+      const enrichedMemberships = m.memberships.map((s) => ({
+        ...s,
+        displayStatus: membershipState(s),
+        debtCents:
+          s.status !== 'CANCELLED' && s.priceCents > s.paidCents
+            ? s.priceCents - s.paidCents
+            : 0,
+      }));
+      const totalDebtCents = enrichedMemberships.reduce((sum, s) => sum + s.debtCents, 0);
+      return {
+        ...m,
+        totalDebtCents,
+        personPublicId: m.userId
+          ? (accesses.find((access) => access.userId === m.userId)?.user.publicId ?? null)
+          : null,
+        personUsername: m.userId
+          ? (accesses.find((access) => access.userId === m.userId)?.user.username ?? null)
+          : null,
+        ...(c.role === 'TRAINER' ? { email: null, phone: null, qrToken: '' } : {}),
+        memberships: enrichedMemberships,
+      };
+    }),
     accesses,
     products,
     plans,

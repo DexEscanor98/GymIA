@@ -4,6 +4,116 @@ import { transaction, audit, memberFor } from './common';
 import type { Context } from './context';
 export async function training(c: Context, action: string, input: unknown) {
   return transaction(async (tx) => {
+    if (action === 'class.save') {
+      allow(c.role, ['OWNER', 'RECEPTION', 'TRAINER']);
+      const d = z
+        .object({
+          id: z.string().optional(),
+          branchId: z.string().min(1),
+          trainerId: z.string().optional().nullable(),
+          title: z.string().trim().min(2).max(90),
+          description: z.string().trim().max(300).optional(),
+          room: z.string().trim().max(60).optional(),
+          startsAt: z.iso.datetime(),
+          durationMinutes: z.number().int().min(15).max(240).default(60),
+          capacity: z.number().int().min(1).max(200).default(20),
+        })
+        .parse(input);
+      ensure(
+        await tx.branch.findFirst({ where: { id: d.branchId, tenantId: c.tenantId } }),
+        'Sucursal inválida.',
+      );
+      const startsAt = new Date(d.startsAt);
+      ensure(!Number.isNaN(startsAt.getTime()), 'Fecha u hora inválida.');
+      const trainerId = d.trainerId?.trim() || (c.role === 'TRAINER' ? c.userId : null);
+      const payload = {
+        branchId: d.branchId,
+        trainerId,
+        title: d.title,
+        description: d.description?.trim() || null,
+        room: d.room?.trim() || null,
+        startsAt,
+        durationMinutes: d.durationMinutes,
+        capacity: d.capacity,
+      };
+      if (d.id) {
+        const existing = await tx.groupClass.findFirst({
+          where: { id: d.id, tenantId: c.tenantId },
+        });
+        ensure(existing, 'Clase no encontrada.', 404);
+        const updated = await tx.groupClass.update({ where: { id: existing.id }, data: payload });
+        await audit(tx, c, action, updated.id, payload);
+        return updated;
+      }
+      const created = await tx.groupClass.create({
+        data: { tenantId: c.tenantId, ...payload },
+      });
+      await audit(tx, c, action, created.id, payload);
+      return created;
+    }
+    if (action === 'class.cancel') {
+      allow(c.role, ['OWNER', 'RECEPTION', 'TRAINER']);
+      const d = z.object({ id: z.string().min(1) }).parse(input);
+      const existing = await tx.groupClass.findFirst({
+        where: { id: d.id, tenantId: c.tenantId },
+      });
+      ensure(existing, 'Clase no encontrada.', 404);
+      const updated = await tx.groupClass.update({
+        where: { id: existing.id },
+        data: { cancelledAt: new Date() },
+      });
+      await audit(tx, c, action, updated.id);
+      return updated;
+    }
+    if (action === 'class.book') {
+      const d = z.object({ classId: z.string().min(1), memberId: z.string().min(1) }).parse(input);
+      await memberFor(tx, c, d.memberId);
+      const gc = await tx.groupClass.findFirst({
+        where: { id: d.classId, tenantId: c.tenantId },
+        include: { bookings: { where: { status: { not: 'CANCELLED' } } } },
+      });
+      ensure(gc && !gc.cancelledAt, 'Esta clase no está disponible.', 404);
+      const already = gc.bookings.find((b) => b.memberId === d.memberId);
+      if (already) return already;
+      ensure(gc.bookings.length < gc.capacity, 'La clase alcanzó su cupo máximo.');
+      const booking = await tx.groupClassBooking.upsert({
+        where: { classId_memberId: { classId: gc.id, memberId: d.memberId } },
+        create: { tenantId: c.tenantId, classId: gc.id, memberId: d.memberId, status: 'BOOKED' },
+        update: { status: 'BOOKED' },
+      });
+      await audit(tx, c, action, booking.id, { classId: gc.id, memberId: d.memberId });
+      return booking;
+    }
+    if (action === 'class.unbook') {
+      const d = z.object({ classId: z.string().min(1), memberId: z.string().min(1) }).parse(input);
+      await memberFor(tx, c, d.memberId);
+      const existing = await tx.groupClassBooking.findUnique({
+        where: { classId_memberId: { classId: d.classId, memberId: d.memberId } },
+      });
+      ensure(existing && existing.tenantId === c.tenantId, 'Reserva no encontrada.', 404);
+      const updated = await tx.groupClassBooking.update({
+        where: { id: existing.id },
+        data: { status: 'CANCELLED' },
+      });
+      await audit(tx, c, action, updated.id, { classId: d.classId, memberId: d.memberId });
+      return updated;
+    }
+    if (action === 'class.attend') {
+      allow(c.role, ['OWNER', 'RECEPTION', 'TRAINER']);
+      const d = z
+        .object({ bookingId: z.string().min(1), attended: z.boolean() })
+        .parse(input);
+      const existing = await tx.groupClassBooking.findFirst({
+        where: { id: d.bookingId, tenantId: c.tenantId },
+      });
+      ensure(existing, 'Reserva no encontrada.', 404);
+      const updated = await tx.groupClassBooking.update({
+        where: { id: existing.id },
+        data: { status: d.attended ? 'ATTENDED' : 'BOOKED' },
+      });
+      await audit(tx, c, action, updated.id, d);
+      return updated;
+    }
     if (action === 'appointment.create') {
       const d = z
         .object({ memberId: z.string(), startsAt: z.iso.datetime(), walkIn: z.boolean() })

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db } from '@/lib/db';
-import { planInfo } from '@/lib/saas-plans';
+import { planInfo, planPriceCents } from '@/lib/saas-plans';
 import { ensure } from '@/lib/domain';
 import { context } from '@/server/context';
 import { requireVerifiedContacts } from '@/server/verified-contacts';
@@ -18,12 +18,18 @@ import {
 } from '@/server/legal-acceptance';
 
 const paidPlan = z.enum(['LITE', 'BASIC', 'STANDARD', 'PREMIUM']);
+const billingIntervalSchema = z.enum(['MONTHLY', 'ANNUAL']).default('MONTHLY');
 
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const input = z
-      .object({ tenantId: z.string().min(1), plan: paidPlan, acceptance: legalAcceptanceSchema })
+      .object({
+        tenantId: z.string().min(1),
+        plan: paidPlan,
+        billingInterval: billingIntervalSchema,
+        acceptance: legalAcceptanceSchema,
+      })
       .parse(await readBody(request));
     const c = await context(input.tenantId);
     ensure(c.role === 'OWNER', 'Solo el dueño puede cambiar el plan.', 403);
@@ -41,6 +47,7 @@ export async function POST(request: Request) {
     ensure(baseUrl, 'Falta configurar la URL pública segura del sitio.', 503);
     const tenant = await db.tenant.findUniqueOrThrow({ where: { id: c.tenantId } });
     const details = planInfo(input.plan);
+    const amountCents = planPriceCents(input.plan, input.billingInterval);
     const prior = await db.saasSubscription.findFirst({
       where: {
         tenantId: tenant.id,
@@ -59,11 +66,14 @@ export async function POST(request: Request) {
     );
     ensure(
       !prior ||
-        (prior.status === 'ACTIVE' && prior.plan !== input.plan) ||
-        (['PENDING', 'PAST_DUE'].includes(prior.status) && prior.plan === input.plan),
+        (prior.status === 'ACTIVE' &&
+          (prior.plan !== input.plan || prior.billingInterval !== input.billingInterval)) ||
+        (['PENDING', 'PAST_DUE'].includes(prior.status) &&
+          prior.plan === input.plan &&
+          prior.billingInterval === input.billingInterval),
       prior?.status === 'ACTIVE'
-        ? `Ya tienes activo el plan ${details.name}.`
-        : 'Ya hay un pago pendiente. Continúa ese pago o cancélalo antes de elegir otro plan.',
+        ? `Ya tienes activo el plan ${details.name} en esa periodicidad.`
+        : 'Ya hay un pago pendiente. Continúa ese pago o cancélalo antes de elegir otro plan o periodo.',
       409,
     );
     const externalReference = prior?.checkoutUrl ? prior.externalReference : randomUUID();
@@ -74,7 +84,8 @@ export async function POST(request: Request) {
       subscriptionReference: externalReference,
       flow: 'GYM_SAAS',
       plan: input.plan,
-      amountCents: details.priceCents,
+      amountCents,
+      billingInterval: input.billingInterval,
     });
     if (prior?.checkoutUrl) return json({ initPoint: prior.checkoutUrl });
 
@@ -82,7 +93,8 @@ export async function POST(request: Request) {
       data: {
         tenantId: tenant.id,
         plan: input.plan,
-        amountCents: details.priceCents,
+        billingInterval: input.billingInterval,
+        amountCents,
         externalReference,
       },
     });
@@ -100,13 +112,13 @@ export async function POST(request: Request) {
         'X-Idempotency-Key': externalReference,
       },
       body: JSON.stringify({
-        reason: `Gymia ${details.name} - ${tenant.name}`,
+        reason: `Gymia ${details.name} (${input.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}) - ${tenant.name}`,
         external_reference: externalReference,
         payer_email: payerEmail,
         auto_recurring: {
-          frequency: 1,
+          frequency: input.billingInterval === 'ANNUAL' ? 12 : 1,
           frequency_type: 'months',
-          transaction_amount: details.priceCents / 100,
+          transaction_amount: amountCents / 100,
           currency_id: 'MXN',
         },
         back_url: `${origin}/billing/return/${encodeURIComponent(tenant.id)}`,

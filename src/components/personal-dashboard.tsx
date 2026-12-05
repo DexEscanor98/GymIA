@@ -32,6 +32,7 @@ import {
   QrCode,
   Repeat,
   Scale,
+  ScanBarcode,
   Search,
   Send,
   ShieldCheck,
@@ -43,8 +44,10 @@ import {
 } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
+import { BarcodeFoodScanner } from './barcode-food-scanner';
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
 import type { FoodNutritionItem } from '@/lib/foods-catalog';
+import { personalPlusPricing, type BillingInterval } from '@/lib/saas-plans';
 
 const ROUTINE_TEMPLATES: { title: string; details: string; exercises: RoutineExercise[] }[] = [
   {
@@ -110,8 +113,20 @@ type LinkedGym = {
     status: string;
     displayStatus: string;
     daysLeft: number;
+    debtCents?: number;
     warning: string | null;
     remainingMs: string | null;
+  }[];
+  groupClasses?: {
+    id: string;
+    title: string;
+    description: string | null;
+    room: string | null;
+    startsAt: string;
+    durationMinutes: number;
+    capacity: number;
+    bookedCount: number;
+    myBooked: boolean;
   }[];
   appointments: {
     id: string;
@@ -289,6 +304,8 @@ export function PersonalDashboard({
   const [foodSearching, setFoodSearching] = useState(false);
   const [selectedFood, setSelectedFood] = useState<FoodNutritionItem | null>(null);
   const [servings, setServings] = useState(1);
+  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
+  const [plusBillingInterval, setPlusBillingInterval] = useState<BillingInterval>('MONTHLY');
   const foodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Username check state (debounced + race-safe)
@@ -636,7 +653,7 @@ export function PersonalDashboard({
       const r = await fetch('/api/personal/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ acceptance }),
+        body: JSON.stringify({ acceptance, billingInterval: plusBillingInterval }),
       });
       const x = await r.json();
       if (!r.ok) throw new Error(x.error || 'No se pudo iniciar el pago.');
@@ -2129,10 +2146,10 @@ export function PersonalDashboard({
                   ))}
                 </div>
 
-                {/* Auto-macro Food Search (Catálogo Gymia + Open Food Facts) */}
+                {/* Auto-macro Food Search (Catálogo Gymia + Open Food Facts + Escáner de código) */}
                 <div className="food-finder">
                   <label className="personal-field">
-                    Buscar alimento para llenar macros automáticamente
+                    Buscar alimento o escanear código de barras
                     <div className="food-search-box">
                       <Search size={16} />
                       <input
@@ -2140,6 +2157,15 @@ export function PersonalDashboard({
                         onChange={(e) => searchFood(e.target.value)}
                         placeholder="Ej. pechuga de pollo, huevo, avena, tacos, Oikos…"
                       />
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        style={{ flexShrink: 0 }}
+                        onClick={() => setBarcodeScannerOpen(true)}
+                        title="Escanear código de barras"
+                      >
+                        <ScanBarcode size={15} /> Escanear
+                      </button>
                       {foodQuery && (
                         <button
                           type="button"
@@ -2718,6 +2744,15 @@ export function PersonalDashboard({
                                 <span>{m.warning}</span>
                               </div>
                             )}
+                            {(m.debtCents || 0) > 0 && (
+                              <div className="athlete-warn-pill">
+                                <AlertTriangle size={15} />
+                                <span>
+                                  Saldo pendiente en recepción: $
+                                  {((m.debtCents || 0) / 100).toFixed(0)} MXN
+                                </span>
+                              </div>
+                            )}
                           </div>
                         ))}
                         {!gym.memberships.length && (
@@ -2727,6 +2762,76 @@ export function PersonalDashboard({
                         )}
                       </div>
                     </div>
+
+                    {gym.groupClasses && gym.groupClasses.length > 0 && (
+                      <div style={{ marginTop: 18 }}>
+                        <span className="eyebrow">CLASES GRUPALES DISPONIBLES</span>
+                        <div className="athlete-classes-grid" style={{ marginTop: 10 }}>
+                          {gym.groupClasses.map((gc) => {
+                            const full = gc.bookedCount >= gc.capacity && !gc.myBooked;
+                            return (
+                              <div key={gc.id} className="athlete-membership-box">
+                                <div className="athlete-row-between">
+                                  <strong>{gc.title}</strong>
+                                  <span className={`badge ${gc.myBooked ? 'green' : full ? 'amber' : ''}`}>
+                                    {gc.myBooked
+                                      ? 'Reservada'
+                                      : `${gc.bookedCount}/${gc.capacity} lugares`}
+                                  </span>
+                                </div>
+                                <small>
+                                  {new Date(gc.startsAt).toLocaleString('es-MX', {
+                                    weekday: 'short',
+                                    day: 'numeric',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}{' '}
+                                  · {gc.durationMinutes} min
+                                  {gc.room ? ` · ${gc.room}` : ''}
+                                </small>
+                                {gc.description && (
+                                  <small style={{ display: 'block', opacity: 0.8 }}>
+                                    {gc.description}
+                                  </small>
+                                )}
+                                <div className="inline-actions" style={{ marginTop: 8 }}>
+                                  {gc.myBooked ? (
+                                    <button
+                                      type="button"
+                                      className="button secondary small"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void sendAction(
+                                          { action: 'class.unbook', classId: gc.id },
+                                          'Reserva cancelada.',
+                                        )
+                                      }
+                                    >
+                                      Cancelar lugar
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="button primary small"
+                                      disabled={busy || full}
+                                      onClick={() =>
+                                        void sendAction(
+                                          { action: 'class.book', classId: gc.id },
+                                          `¡Lugar reservado en ${gc.title}!`,
+                                        )
+                                      }
+                                    >
+                                      {full ? 'Clase llena' : 'Reservar lugar'}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>
@@ -3200,10 +3305,35 @@ export function PersonalDashboard({
                   </div>
                   <MessageCircle size={20} />
                 </div>
-                <p>Gratis: seguimiento personal, macros, check-ins y hasta 4 rutinas.</p>
+                <p>Gratis: seguimiento personal, macros, escáner, check-ins y hasta 4 rutinas.</p>
+                {data.profile.personalPlan === 'FREE' && (
+                  <div className="billing-cycle-toggle" role="group" aria-label="Periodicidad">
+                    <button
+                      type="button"
+                      className={plusBillingInterval === 'MONTHLY' ? 'active' : ''}
+                      onClick={() => setPlusBillingInterval('MONTHLY')}
+                    >
+                      Mensual
+                    </button>
+                    <button
+                      type="button"
+                      className={plusBillingInterval === 'ANNUAL' ? 'active' : ''}
+                      onClick={() => setPlusBillingInterval('ANNUAL')}
+                    >
+                      Anual <span className="billing-save-pill">1 mes gratis</span>
+                    </button>
+                  </div>
+                )}
                 <p>
-                  <strong>Gymia Plus · $99 MXN al mes</strong>
+                  <strong>
+                    {plusBillingInterval === 'ANNUAL'
+                      ? `Gymia Plus · $${(personalPlusPricing.annualCents / 100).toFixed(0)} MXN al año`
+                      : `Gymia Plus · $${(personalPlusPricing.monthlyCents / 100).toFixed(0)} MXN al mes`}
+                  </strong>
                   <br />
+                  {plusBillingInterval === 'ANNUAL'
+                    ? 'Pagas 11 meses y obtienes 12 (ahorras $99 MXN). '
+                    : ''}
                   Rutinas ilimitadas e historial ampliado (90 días de comidas y 300 sesiones).
                 </p>
                 {data.profile.personalPlan === 'FREE' ? (
@@ -3829,11 +3959,25 @@ export function PersonalDashboard({
         </div>
       )}
 
+      <BarcodeFoodScanner
+        open={barcodeScannerOpen}
+        onClose={() => setBarcodeScannerOpen(false)}
+        onFound={(item) => {
+          applyFoodWithServings(item, 1);
+          setNotice(`Alimento detectado: ${item.name} (valores estimados).`);
+        }}
+      />
+
       <LegalCheckoutDialog
         open={legalCheckoutOpen}
         flow="PERSONAL_PLUS"
         planName="Gymia Plus personal"
-        price="99"
+        price={String(
+          (plusBillingInterval === 'ANNUAL'
+            ? personalPlusPricing.annualCents
+            : personalPlusPricing.monthlyCents) / 100,
+        )}
+        billingInterval={plusBillingInterval}
         released={legalCheckoutReady}
         busy={busy}
         onClose={() => setLegalCheckoutOpen(false)}

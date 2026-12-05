@@ -255,7 +255,15 @@ export async function GET() {
             if (!member) return null;
             const activePlan = effectivePlan(tenant.saasPlan, tenant.subscriptionExpiresAt);
             const hasAvailability = planInfo(activePlan).paidFeatures;
-            const [branches, schedules, exceptions, occupancyCount, appointments, gymNotifications] =
+            const [
+              branches,
+              schedules,
+              exceptions,
+              occupancyCount,
+              appointments,
+              gymNotifications,
+              groupClasses,
+            ] =
               await Promise.all([
                 db.branch.findMany({
                   where: { tenantId: tenant.id },
@@ -285,6 +293,21 @@ export async function GET() {
                       take: 15,
                     })
                   : Promise.resolve([]),
+                db.groupClass.findMany({
+                  where: {
+                    tenantId: tenant.id,
+                    cancelledAt: null,
+                    startsAt: { gte: new Date(Date.now() - 2 * 3600_000) },
+                  },
+                  include: {
+                    bookings: {
+                      where: { status: { not: 'CANCELLED' } },
+                      select: { id: true, memberId: true, status: true },
+                    },
+                  },
+                  orderBy: { startsAt: 'asc' },
+                  take: 25,
+                }),
               ]);
             const firstBranchId = branches[0]?.id;
             const currentOpen = firstBranchId
@@ -321,10 +344,25 @@ export async function GET() {
                   status: m.status,
                   displayStatus,
                   daysLeft,
+                  debtCents:
+                    m.status !== 'CANCELLED' && m.priceCents > m.paidCents
+                      ? m.priceCents - m.paidCents
+                      : 0,
                   warning: displayStatus === 'Activa' ? expiringWarning(daysLeft) : null,
                   remainingMs: m.remainingMs ? m.remainingMs.toString() : null,
                 };
               }),
+              groupClasses: groupClasses.map((gc) => ({
+                id: gc.id,
+                title: gc.title,
+                description: gc.description,
+                room: gc.room,
+                startsAt: gc.startsAt,
+                durationMinutes: gc.durationMinutes,
+                capacity: gc.capacity,
+                bookedCount: gc.bookings.length,
+                myBooked: gc.bookings.some((b) => b.memberId === member.id),
+              })),
               appointments: appointments.map((a) => ({
                 id: a.id,
                 startsAt: a.startsAt,
@@ -1153,6 +1191,41 @@ export async function POST(request: Request) {
         })
         .parse(body);
       return json(await db.nutritionistRequest.create({ data: { profileId: profile.id, ...d } }));
+    }
+
+    if (body.action === 'class.book' || body.action === 'class.unbook') {
+      const d = z.object({ classId: z.string().min(1) }).parse(body);
+      const gc = await db.groupClass.findFirst({
+        where: { id: d.classId, cancelledAt: null },
+        include: { bookings: { where: { status: { not: 'CANCELLED' } } } },
+      });
+      ensure(gc, 'Clase no disponible.', 404);
+      const member = await db.member.findFirst({
+        where: { tenantId: gc.tenantId, userId: session.user.id },
+      });
+      ensure(member, 'No estás vinculado a este gimnasio.', 403);
+      if (body.action === 'class.unbook') {
+        await db.groupClassBooking.updateMany({
+          where: { classId: gc.id, memberId: member.id },
+          data: { status: 'CANCELLED' },
+        });
+        return json({ ok: true, booked: false });
+      }
+      const already = gc.bookings.some((b) => b.memberId === member.id);
+      if (!already) {
+        ensure(gc.bookings.length < gc.capacity, 'Esta clase ya no tiene lugares disponibles.');
+        await db.groupClassBooking.upsert({
+          where: { classId_memberId: { classId: gc.id, memberId: member.id } },
+          create: {
+            tenantId: gc.tenantId,
+            classId: gc.id,
+            memberId: member.id,
+            status: 'BOOKED',
+          },
+          update: { status: 'BOOKED' },
+        });
+      }
+      return json({ ok: true, booked: true });
     }
 
     return json({ error: 'Acción no reconocida.' }, 404);

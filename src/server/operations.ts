@@ -13,11 +13,14 @@ const commercial = [
   'shift.withdraw',
   'sale.create',
   'sale.cancel',
+  'debt.pay',
+  'sale.cart',
 ];
 const memberActions = [
   'member.save',
   'member.link',
   'member.assign',
+  'member.whatsappSent',
   'membership.request',
   'membership.freeze',
   'membership.resume',
@@ -34,6 +37,11 @@ const trainingActions = [
   'appointment.complete',
   'appointment.cancel',
   'appointment.rate',
+  'class.save',
+  'class.cancel',
+  'class.book',
+  'class.unbook',
+  'class.attend',
 ];
 const adminActions = [
   'tenant.save',
@@ -43,6 +51,7 @@ const adminActions = [
   'staff.toggle',
   'schedule.save',
   'exception.save',
+  'whatsapp.config',
 ];
 export async function execute(c: Context, body: unknown) {
   const { action, input } = z.object({ action: z.string(), input: z.unknown() }).parse(body);

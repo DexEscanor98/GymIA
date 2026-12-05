@@ -200,6 +200,39 @@ export async function admin(c: Context, action: string, input: unknown) {
       await audit(tx, c, action, result.id, d);
       return result;
     }
+    if (action === 'whatsapp.config') {
+      const d = z
+        .object({
+          whatsappMode: z.enum(['FREE_LINK', 'API']).default('FREE_LINK'),
+          whatsappApiProvider: z.string().trim().max(60).default(''),
+          whatsappApiUrl: z.string().trim().max(240).default(''),
+          whatsappApiToken: z.string().trim().max(300).optional(),
+          whatsappTemplateExpiring: z.string().trim().min(5).max(500),
+          whatsappTemplateExpired: z.string().trim().min(5).max(500),
+          whatsappTemplateWelcome: z.string().trim().min(5).max(500),
+          whatsappTemplateDebt: z.string().trim().min(5).max(500),
+        })
+        .parse(input);
+      const updateData = {
+        whatsappMode: d.whatsappMode,
+        whatsappApiProvider: d.whatsappApiProvider,
+        whatsappApiUrl: d.whatsappApiUrl,
+        ...(d.whatsappApiToken !== undefined ? { whatsappApiToken: d.whatsappApiToken } : {}),
+        whatsappTemplateExpiring: d.whatsappTemplateExpiring,
+        whatsappTemplateExpired: d.whatsappTemplateExpired,
+        whatsappTemplateWelcome: d.whatsappTemplateWelcome,
+        whatsappTemplateDebt: d.whatsappTemplateDebt,
+      };
+      const result = await tx.tenant.update({
+        where: { id: c.tenantId },
+        data: updateData,
+      });
+      await audit(tx, c, action, c.tenantId, {
+        whatsappMode: d.whatsappMode,
+        whatsappApiProvider: d.whatsappApiProvider,
+      });
+      return result;
+    }
     throw new Error('Operación de administración desconocida');
   });
 }

@@ -48,9 +48,9 @@ async function mpGet<T>(path: string, token: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-function nextMonth(from: Date) {
+function nextPeriod(from: Date, billingInterval?: string | null) {
   const result = new Date(from);
-  result.setMonth(result.getMonth() + 1);
+  result.setMonth(result.getMonth() + (billingInterval === 'ANNUAL' ? 12 : 1));
   return result;
 }
 
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       );
       const periodEnd = remote.next_payment_date
         ? new Date(remote.next_payment_date)
-        : nextMonth(approvedAt);
+        : nextPeriod(approvedAt, athlete.billingInterval);
       const providerPaymentId = String(payment.payment?.id || payment.id);
       await db.$transaction(async (tx) => {
         await tx.athletePayment.upsert({
@@ -202,7 +202,7 @@ export async function POST(request: Request) {
     );
     const periodEnd = mpSubscription.next_payment_date
       ? new Date(mpSubscription.next_payment_date)
-      : nextMonth(approvedAt);
+      : nextPeriod(approvedAt, local.billingInterval);
 
     await db.$transaction(async (tx) => {
       await tx.saasPayment.upsert({

@@ -73,11 +73,65 @@ async function searchOpenFoodFacts(query: string): Promise<FoodNutritionItem[]> 
   }
 }
 
+async function lookupOpenFoodFactsBarcode(barcode: string): Promise<FoodNutritionItem | null> {
+  const clean = barcode.replace(/\D/g, '');
+  if (clean.length < 6 || clean.length > 18) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(
+      `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}.json?fields=code,product_name,product_name_es,brands,serving_size,nutriments`,
+      {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'GymiaApp/1.0 (nutricion-estimada)' },
+        next: { revalidate: 3600 },
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { status?: number; product?: OffProduct };
+    const p = data.product;
+    if (!p || !p.nutriments) return null;
+    const name = (p.product_name_es || p.product_name || '').trim();
+    if (!name) return null;
+    const n = p.nutriments;
+    const hasServing = n['energy-kcal_serving'] != null;
+    const cal = Math.round(
+      Number(hasServing ? n['energy-kcal_serving'] : n['energy-kcal_100g'] || 0),
+    );
+    const prot = Math.round(Number(hasServing ? n.proteins_serving : n.proteins_100g || 0));
+    const carbs = Math.round(
+      Number(hasServing ? n.carbohydrates_serving : n.carbohydrates_100g || 0),
+    );
+    const fat = Math.round(Number(hasServing ? n.fat_serving : n.fat_100g || 0));
+    const brandSuffix = p.brands ? ` · ${p.brands.split(',')[0].trim()}` : '';
+    return {
+      id: `barcode-${clean}`,
+      name: `${name}${brandSuffix}`.slice(0, 80),
+      servingLabel: hasServing && p.serving_size ? p.serving_size : '100 g',
+      calories: Math.max(0, Number.isFinite(cal) ? cal : 0),
+      proteinGrams: Math.max(0, Number.isFinite(prot) ? prot : 0),
+      carbsGrams: Math.max(0, Number.isFinite(carbs) ? carbs : 0),
+      fatGrams: Math.max(0, Number.isFinite(fat) ? fat : 0),
+      source: `Código ${clean} · Open Food Facts (estimado)`,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function GET(request: Request) {
   try {
     const session = await auth.api.getSession({ headers: await headers() });
     ensure(session, 'Inicia sesión para consultar alimentos.', 401);
-    const q = new URL(request.url).searchParams.get('q') || '';
+    const params = new URL(request.url).searchParams;
+    const barcode = (params.get('barcode') || '').trim();
+    if (barcode) {
+      const item = await lookupOpenFoodFactsBarcode(barcode);
+      return json({ items: item ? [item] : [], estimated: true, barcode });
+    }
+    const q = params.get('q') || '';
     const local = searchLocalFoods(q, 8);
     const remote = q.trim().length >= 3 ? await searchOpenFoodFacts(q) : [];
 

@@ -496,7 +496,16 @@ export async function members(c: Context, action: string, input: unknown) {
         });
         await audit(tx, c, 'visit.enter', visit.id, { memberId: member.id, kiosk: true });
         const daysLeft = membershipDaysLeft(activeMembership.endsAt, now);
-        const warning = expiringWarning(daysLeft);
+        const expWarn = expiringWarning(daysLeft);
+        const debtCents =
+          activeMembership.priceCents > activeMembership.paidCents
+            ? activeMembership.priceCents - activeMembership.paidCents
+            : 0;
+        const debtWarn =
+          debtCents > 0
+            ? `Tienes un saldo pendiente de $${(debtCents / 100).toFixed(0)} MXN en recepción.`
+            : null;
+        const warning = [expWarn, debtWarn].filter(Boolean).join(' · ') || null;
         const endsFormatted = formatInTimeZone(
           activeMembership.endsAt,
           c.timezone,
@@ -619,6 +628,19 @@ export async function members(c: Context, action: string, input: unknown) {
       });
       await audit(tx, c, action, d.branchId, { count: result.count, reason: d.reason });
       return result;
+    }
+    if (action === 'member.whatsappSent') {
+      allow(c.role, ['OWNER', 'RECEPTION']);
+      const d = z
+        .object({ memberId: z.string().min(1), kind: z.string().trim().max(40).optional() })
+        .parse(input);
+      await memberFor(tx, c, d.memberId);
+      const updated = await tx.member.update({
+        where: { id: d.memberId },
+        data: { lastWhatsappSentAt: new Date() },
+      });
+      await audit(tx, c, action, d.memberId, { kind: d.kind || 'MANUAL' });
+      return updated;
     }
     if (action === 'staff.clock') {
       allow(c.role, ['OWNER', 'RECEPTION', 'TRAINER']);
