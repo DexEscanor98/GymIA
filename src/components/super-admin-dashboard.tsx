@@ -4,21 +4,27 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
+  AlertTriangle,
   Building2,
   Check,
   CheckCircle2,
   CreditCard,
   Crown,
   Download,
+  Edit3,
   LayoutDashboard,
   LogOut,
   MailCheck,
+  Megaphone,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
@@ -42,6 +48,7 @@ export type SuperAdminClientData = {
     estimatedTotalMrrCents: number;
     gymSales30dCents: number;
     gymSales30dCount: number;
+    trashCount: number;
   };
   planDistribution: Record<keyof typeof saasPlans, number>;
   systemHealth: {
@@ -58,6 +65,8 @@ export type SuperAdminClientData = {
     slug: string;
     color: string;
     timezone: string;
+    capacity: number;
+    comfortableCapacity: number;
     saasPlan: keyof typeof saasPlans;
     effectivePlan: keyof typeof saasPlans;
     subscriptionExpiresAt: string | null;
@@ -107,8 +116,35 @@ export type SuperAdminClientData = {
       amountCents: number;
       currentPeriodEnd: string | null;
     } | null;
-    roles: { role: string; tenantId: string; tenantName: string }[];
+    roles: { accessId: string; role: string; tenantId: string; tenantName: string }[];
   }[];
+  trash: {
+    retentionDays: number;
+    gyms: {
+      id: string;
+      publicId: string;
+      name: string;
+      slug: string;
+      saasPlan: string;
+      membersCount: number;
+      branchesCount: number;
+      deletedAt: string | null;
+      deletedReason: string | null;
+      daysRemaining: number;
+      purgeAt: string | null;
+    }[];
+    users: {
+      id: string;
+      publicId: string;
+      name: string;
+      email: string;
+      username: string | null;
+      deletedAt: string | null;
+      deletedReason: string | null;
+      daysRemaining: number;
+      purgeAt: string | null;
+    }[];
+  };
   saasSubscriptions: {
     id: string;
     tenantId: string;
@@ -164,7 +200,7 @@ export type SuperAdminClientData = {
   }[];
 };
 
-type AdminTab = 'overview' | 'gyms' | 'users' | 'billing' | 'activity';
+type AdminTab = 'overview' | 'gyms' | 'users' | 'billing' | 'trash' | 'activity';
 
 const money = (cents: number) =>
   new Intl.NumberFormat('es-MX', {
@@ -189,6 +225,16 @@ const roleLabels: Record<string, string> = {
   CLIENT: 'Socio',
 };
 
+function initials(name: string) {
+  return name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase();
+}
+
 export function SuperAdminDashboard({
   admin,
   initialData,
@@ -210,10 +256,48 @@ export function SuperAdminDashboard({
     'ALL',
   );
 
-  // Plan grant modal for a gym
+  // Full Gym Edit Modal
   const [editingGym, setEditingGym] = useState<SuperAdminClientData['gyms'][number] | null>(null);
-  const [grantPlan, setGrantPlan] = useState<keyof typeof saasPlans>('BASIC');
-  const [grantDays, setGrantDays] = useState<string>('30');
+  const [gymForm, setGymForm] = useState({
+    name: '',
+    slug: '',
+    color: '#0e1014',
+    timezone: 'America/Mexico_City',
+    capacity: '80',
+    comfortableCapacity: '50',
+    saasPlan: 'FREE' as keyof typeof saasPlans,
+    expiresMode: 'KEEP' as 'KEEP' | 'NONE' | 'DAYS',
+    days: '30',
+    whatsappMode: 'FREE_LINK' as 'FREE_LINK' | 'API',
+  });
+
+  // Full User Edit Modal
+  const [editingUser, setEditingUser] = useState<SuperAdminClientData['users'][number] | null>(
+    null,
+  );
+  const [userForm, setUserForm] = useState({
+    name: '',
+    email: '',
+    username: '',
+    phoneNumber: '',
+    emailVerified: true,
+    personalPlan: 'FREE' as 'FREE' | 'COACH',
+    plusDays: '30',
+    isSuperAdmin: false,
+  });
+
+  // Soft-Delete (30-Day Trash) Modal
+  const [trashConfirm, setTrashConfirm] = useState<{
+    kind: 'gym' | 'user';
+    id: string;
+    name: string;
+  } | null>(null);
+  const [trashReason, setTrashReason] = useState('');
+
+  // Announcement Modal
+  const [announceOpen, setAnnounceOpen] = useState(false);
+  const [announceAudience, setAnnounceAudience] = useState<'OWNERS' | 'ALL'>('OWNERS');
+  const [announceMessage, setAnnounceMessage] = useState('');
 
   const refresh = async () => {
     setBusy(true);
@@ -250,6 +334,36 @@ export function SuperAdminDashboard({
     } finally {
       setBusy(false);
     }
+  };
+
+  const openGymEditor = (g: SuperAdminClientData['gyms'][number]) => {
+    setEditingGym(g);
+    setGymForm({
+      name: g.name,
+      slug: g.slug,
+      color: g.color || '#0e1014',
+      timezone: g.timezone || 'America/Mexico_City',
+      capacity: String(g.capacity || 80),
+      comfortableCapacity: String(g.comfortableCapacity || 50),
+      saasPlan: g.effectivePlan,
+      expiresMode: 'KEEP',
+      days: '30',
+      whatsappMode: g.whatsappMode === 'API' ? 'API' : 'FREE_LINK',
+    });
+  };
+
+  const openUserEditor = (u: SuperAdminClientData['users'][number]) => {
+    setEditingUser(u);
+    setUserForm({
+      name: u.name,
+      email: u.email,
+      username: u.username || '',
+      phoneNumber: u.phoneNumber || '',
+      emailVerified: u.emailVerified,
+      personalPlan: u.personalPlan,
+      plusDays: '30',
+      isSuperAdmin: u.dbSuperAdmin,
+    });
   };
 
   const filteredGyms = useMemo(() => {
@@ -352,9 +466,15 @@ export function SuperAdminDashboard({
     { id: 'users', label: 'Usuarios', icon: Users, badge: data.kpis.totalUsers },
     {
       id: 'billing',
-      label: 'Suscripciones',
+      label: 'Cobros',
       icon: CreditCard,
       badge: data.kpis.paidGymsCount + data.kpis.activePlusCount || undefined,
+    },
+    {
+      id: 'trash',
+      label: 'Papelera',
+      icon: Trash2,
+      badge: data.kpis.trashCount || undefined,
     },
     { id: 'activity', label: 'Auditoría', icon: ShieldCheck },
   ];
@@ -367,7 +487,12 @@ export function SuperAdminDashboard({
       <header className="ios-glass-header sa-header">
         <div className="ios-header-inner">
           <div className="ios-header-brand">
-            <div className="sa-brand-chip">
+            <button
+              type="button"
+              className="sa-brand-chip"
+              onClick={() => setTab('overview')}
+              style={{ border: 0, background: 'none', textAlign: 'left', padding: 0 }}
+            >
               <span className="sa-brand-orb">
                 <Crown size={16} />
               </span>
@@ -377,7 +502,7 @@ export function SuperAdminDashboard({
                 </strong>
                 <small>Super Admin · {admin.name.split(' ')[0]}</small>
               </span>
-            </div>
+            </button>
           </div>
 
           <nav className="ios-nav-capsule" aria-label="Navegación Super Admin">
@@ -399,9 +524,18 @@ export function SuperAdminDashboard({
           </nav>
 
           <div className="ios-header-actions">
-            <Link href="/" className="ios-utility-pill" title="Ver página principal">
-              <Activity size={15} />
-              <span>Sitio</span>
+            <button
+              type="button"
+              className="ios-utility-pill"
+              title="Enviar aviso global"
+              onClick={() => setAnnounceOpen(true)}
+            >
+              <Megaphone size={15} />
+              <span>Aviso</span>
+            </button>
+            <Link href="/gym" className="ios-utility-pill" title="Abrir mi panel de gimnasio">
+              <Building2 size={15} />
+              <span>Mi Gym</span>
             </Link>
             <button
               type="button"
@@ -428,39 +562,6 @@ export function SuperAdminDashboard({
       </header>
 
       <main className="sa-content">
-        <div className="page-heading">
-          <div>
-            <span className="eyebrow">PANEL DEL DUEÑO DEL SISTEMA · {admin.email.toUpperCase()}</span>
-            <h1>
-              {tab === 'overview' && 'Panorama Global GymIA'}
-              {tab === 'gyms' && 'Gimnasios y Dueños'}
-              {tab === 'users' && 'Usuarios y Atletas'}
-              {tab === 'billing' && 'Suscripciones y Cobros'}
-              {tab === 'activity' && 'Auditoría y Salud del Sistema'}
-              <span className="heading-dot">.</span>
-            </h1>
-            <p className="muted">
-              Última actualización:{' '}
-              {new Date(data.generatedAt).toLocaleTimeString('es-MX', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </p>
-          </div>
-          <div className="heading-actions">
-            {tab === 'gyms' && (
-              <button type="button" className="button secondary small" onClick={exportGymsCsv}>
-                <Download size={15} /> Exportar Excel
-              </button>
-            )}
-            {tab === 'users' && (
-              <button type="button" className="button secondary small" onClick={exportUsersCsv}>
-                <Download size={15} /> Exportar Excel
-              </button>
-            )}
-          </div>
-        </div>
-
         {error && (
           <div className="form-error" role="alert">
             {error}
@@ -480,44 +581,128 @@ export function SuperAdminDashboard({
           {/* ======================== TAB 1: OVERVIEW ======================== */}
           {tab === 'overview' && (
             <>
-              <section className="sa-kpi-grid">
-                <article className="sa-kpi-card dark">
-                  <span>MRR estimado mensual</span>
+              {/* Executive Obsidian Noir Hero */}
+              <section className="sa-hero-banner">
+                <div className="sa-hero-copy">
+                  <span className="sa-hero-pill">
+                    <span className="kicker-dot" /> CONTROL TOTAL · DUEÑO DEL SISTEMA
+                  </span>
+                  <h1>
+                    Hola, {admin.name.split(' ')[0]}. <em>Tu ecosistema en vivo.</em>
+                  </h1>
+                  <p>
+                    Supervisa gimnasios, edita planes o usuarios, envía comunicados oficiales y
+                    recupera elementos eliminados dentro de los últimos 30 días.
+                  </p>
+                  <div className="inline-actions" style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="button light-solid small"
+                      onClick={() => setAnnounceOpen(true)}
+                    >
+                      <Megaphone size={15} /> Enviar aviso global
+                    </button>
+                    <button
+                      type="button"
+                      className="button dark-ghost small"
+                      onClick={() => setTab('gyms')}
+                    >
+                      <Building2 size={15} /> Gestionar gimnasios
+                    </button>
+                    <button
+                      type="button"
+                      className="button dark-ghost small"
+                      onClick={() => setTab('trash')}
+                    >
+                      <Trash2 size={15} /> Papelera ({data.kpis.trashCount})
+                    </button>
+                  </div>
+                </div>
+
+                <div className="sa-hero-mrr">
+                  <span>INGRESO MENSUAL ESTIMADO (MRR)</span>
                   <strong>{money(data.kpis.estimatedTotalMrrCents)}</strong>
-                  <small>
-                    Gyms: {money(data.kpis.estimatedGymMrrCents)} · Plus:{' '}
-                    {money(data.kpis.estimatedPlusMrrCents)}
-                  </small>
-                </article>
-                <article className="sa-kpi-card">
-                  <span>Gimnasios registrados</span>
+                  <div className="sa-hero-mrr-split">
+                    <div>
+                      <small>Gimnasios SaaS</small>
+                      <b>{money(data.kpis.estimatedGymMrrCents)}</b>
+                    </div>
+                    <div>
+                      <small>Gymia Plus</small>
+                      <b>{money(data.kpis.estimatedPlusMrrCents)}</b>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* 6 Executive KPI Cards */}
+              <section className="sa-kpi-grid">
+                <article className="sa-kpi-card" onClick={() => setTab('gyms')} role="button" tabIndex={0}>
+                  <div className="sa-kpi-top">
+                    <span>Gimnasios activos</span>
+                    <span className="sa-kpi-orb">
+                      <Building2 size={17} />
+                    </span>
+                  </div>
                   <strong>{data.kpis.totalGyms}</strong>
-                  <small>{data.kpis.paidGymsCount} en plan de pago activo</small>
+                  <small>{data.kpis.paidGymsCount} con plan de pago activo</small>
                 </article>
-                <article className="sa-kpi-card">
-                  <span>Usuarios totales</span>
+
+                <article className="sa-kpi-card" onClick={() => setTab('users')} role="button" tabIndex={0}>
+                  <div className="sa-kpi-top">
+                    <span>Usuarios totales</span>
+                    <span className="sa-kpi-orb">
+                      <Users size={17} />
+                    </span>
+                  </div>
                   <strong>{data.kpis.totalUsers}</strong>
                   <small>
                     {data.kpis.athletesCount} atletas · {data.kpis.staffUsersCount} dueños/staff
                   </small>
                 </article>
-                <article className="sa-kpi-card">
-                  <span>Gymia Plus activos</span>
+
+                <article className="sa-kpi-card" onClick={() => setTab('billing')} role="button" tabIndex={0}>
+                  <div className="sa-kpi-top">
+                    <span>Gymia Plus activos</span>
+                    <span className="sa-kpi-orb">
+                      <Sparkles size={17} />
+                    </span>
+                  </div>
                   <strong>{data.kpis.activePlusCount}</strong>
                   <small>Suscripciones personales vigentes</small>
                 </article>
+
                 <article className="sa-kpi-card">
-                  <span>Socios en gimnasios</span>
+                  <div className="sa-kpi-top">
+                    <span>Socios en red</span>
+                    <span className="sa-kpi-orb">
+                      <Activity size={17} />
+                    </span>
+                  </div>
                   <strong>{data.kpis.totalMembers}</strong>
-                  <small>{data.kpis.visitsToday} entradas registradas hoy</small>
+                  <small>{data.kpis.visitsToday} entradas hoy · {data.kpis.activeGroupClasses} clases</small>
                 </article>
+
                 <article className="sa-kpi-card">
-                  <span>Volumen en cajas (30d)</span>
+                  <div className="sa-kpi-top">
+                    <span>Volumen en cajas (30d)</span>
+                    <span className="sa-kpi-orb">
+                      <Wallet size={17} />
+                    </span>
+                  </div>
                   <strong>{money(data.kpis.gymSales30dCents)}</strong>
-                  <small>
-                    {data.kpis.gymSales30dCount} cobros · {data.kpis.activeGroupClasses} clases
-                    fijas
-                  </small>
+                  <small>{data.kpis.gymSales30dCount} cobros registrados en gimnasios</small>
+                </article>
+
+                <article className="sa-kpi-card" onClick={() => setTab('trash')} role="button" tabIndex={0}>
+                  <div className="sa-kpi-top">
+                    <span>En papelera (30 días)</span>
+                    <span className="sa-kpi-orb">
+                      <Trash2 size={17} />
+                    </span>
+                  </div>
+                  <strong>{data.kpis.trashCount}</strong>
+                  <small>Restaurables antes de purga automática</small>
                 </article>
               </section>
 
@@ -560,7 +745,7 @@ export function SuperAdminDashboard({
                   <div className="panel-heading">
                     <div>
                       <span className="eyebrow">INFRAESTRUCTURA</span>
-                      <h2>Estado de integraciones</h2>
+                      <h2>Salud del sistema</h2>
                     </div>
                   </div>
                   <div className="sa-health-list">
@@ -569,15 +754,15 @@ export function SuperAdminDashboard({
                       <span
                         className={`badge ${data.systemHealth.mercadoPagoConfigured ? 'green' : 'amber'}`}
                       >
-                        {data.systemHealth.mercadoPagoConfigured ? 'Configurado' : 'Pendiente'}
+                        {data.systemHealth.mercadoPagoConfigured ? 'Activo' : 'Pendiente'}
                       </span>
                     </div>
                     <div className="sa-health-row">
-                      <span>Correo transaccional (Brevo / Resend)</span>
+                      <span>Correo (Brevo / Resend)</span>
                       <span
                         className={`badge ${data.systemHealth.emailConfigured ? 'green' : 'amber'}`}
                       >
-                        {data.systemHealth.emailConfigured ? 'Configurado' : 'Pendiente'}
+                        {data.systemHealth.emailConfigured ? 'Activo' : 'Pendiente'}
                       </span>
                     </div>
                     <div className="sa-health-row">
@@ -585,8 +770,12 @@ export function SuperAdminDashboard({
                       <span
                         className={`badge ${data.systemHealth.smsConfigured ? 'green' : 'amber'}`}
                       >
-                        {data.systemHealth.smsConfigured ? 'Configurado' : 'Opcional / Pendiente'}
+                        {data.systemHealth.smsConfigured ? 'Activo' : 'Opcional'}
                       </span>
+                    </div>
+                    <div className="sa-health-row">
+                      <span>Retención de papelera</span>
+                      <span className="badge green">30 días · Auto-purga diaria</span>
                     </div>
                     <div className="sa-health-row">
                       <span>Super Admins en env</span>
@@ -602,6 +791,16 @@ export function SuperAdminDashboard({
           {tab === 'gyms' && (
             <section className="panel">
               <div className="panel-heading">
+                <div>
+                  <span className="eyebrow">CONTROL DE GIMNASIOS</span>
+                  <h2>Gimnasios y Dueños ({filteredGyms.length})</h2>
+                </div>
+                <button type="button" className="button secondary small" onClick={exportGymsCsv}>
+                  <Download size={15} /> Exportar Excel
+                </button>
+              </div>
+
+              <div className="sa-toolbar">
                 <label className="search" style={{ flex: '1 1 260px' }}>
                   <Search size={16} />
                   <input
@@ -624,79 +823,88 @@ export function SuperAdminDashboard({
                 </div>
               </div>
 
-              <div className="table-wrap" style={{ marginTop: 14 }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Gimnasio</th>
-                      <th>Dueño</th>
-                      <th>Plan SaaS</th>
-                      <th>Métricas</th>
-                      <th>Creado</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredGyms.map((g) => (
-                      <tr key={g.id}>
-                        <td>
+              <div className="sa-entity-grid">
+                {filteredGyms.map((g) => (
+                  <article key={g.id} className="sa-entity-card">
+                    <div className="sa-entity-head">
+                      <div className="sa-entity-title">
+                        <span
+                          className="sa-color-dot"
+                          style={{ background: g.color || '#0e1014' }}
+                        />
+                        <div>
                           <strong>{g.name}</strong>
-                          <small style={{ display: 'block' }}>
+                          <small>
                             <code>{g.publicId}</code> · /{g.slug}
                           </small>
-                        </td>
-                        <td>
-                          <strong>{g.owner?.name || 'Sin dueño'}</strong>
-                          <small style={{ display: 'block' }}>{g.owner?.email || '—'}</small>
-                          {g.owner?.phoneNumber && (
-                            <small style={{ display: 'block' }}>{g.owner.phoneNumber}</small>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`badge ${g.effectivePlan === 'FREE' ? '' : 'green'}`}>
-                            {saasPlans[g.effectivePlan].name}
-                          </span>
-                          <small style={{ display: 'block', marginTop: 2 }}>
-                            {g.subscriptionExpiresAt
-                              ? `Vence: ${fmtDate(g.subscriptionExpiresAt)}`
-                              : g.effectivePlan === 'FREE'
-                                ? 'Plan gratuito'
-                                : 'Sin vencimiento'}
-                          </small>
-                        </td>
-                        <td>
-                          <small style={{ display: 'block' }}>
-                            {g.counts.branches} suc · <strong>{g.counts.members}</strong> socios
-                          </small>
-                          <small style={{ display: 'block' }}>
-                            {g.counts.staff} staff · {g.counts.groupClasses} clases
-                          </small>
-                        </td>
-                        <td>{fmtDate(g.createdAt)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="button secondary small"
-                            onClick={() => {
-                              setEditingGym(g);
-                              setGrantPlan(g.effectivePlan);
-                              setGrantDays('30');
-                            }}
-                          >
-                            <Crown size={14} /> Cambiar plan
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {!filteredGyms.length && (
-                      <tr>
-                        <td colSpan={6} style={{ textAlign: 'center', padding: 24 }}>
-                          No se encontraron gimnasios con ese filtro.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                        </div>
+                      </div>
+                      <span className={`badge ${g.effectivePlan === 'FREE' ? '' : 'green'}`}>
+                        {saasPlans[g.effectivePlan].name}
+                      </span>
+                    </div>
+
+                    <div className="sa-entity-owner">
+                      <span>Dueño:</span>{' '}
+                      <strong>{g.owner?.name || 'Sin dueño asignado'}</strong>
+                      {g.owner?.email && <small> · {g.owner.email}</small>}
+                      {g.owner?.phoneNumber && <small> · {g.owner.phoneNumber}</small>}
+                    </div>
+
+                    <div className="sa-mini-stats">
+                      <div>
+                        <small>Sucursales</small>
+                        <strong>{g.counts.branches}</strong>
+                      </div>
+                      <div>
+                        <small>Socios</small>
+                        <strong>{g.counts.members}</strong>
+                      </div>
+                      <div>
+                        <small>Staff</small>
+                        <strong>{g.counts.staff}</strong>
+                      </div>
+                      <div>
+                        <small>Clases</small>
+                        <strong>{g.counts.groupClasses}</strong>
+                      </div>
+                    </div>
+
+                    <div className="sa-entity-foot">
+                      <small className="muted">
+                        {g.subscriptionExpiresAt
+                          ? `Vence: ${fmtDate(g.subscriptionExpiresAt)}`
+                          : g.effectivePlan === 'FREE'
+                            ? `Creado ${fmtDate(g.createdAt)}`
+                            : 'Sin vencimiento'}
+                      </small>
+                      <div className="inline-actions" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="button primary small"
+                          onClick={() => openGymEditor(g)}
+                        >
+                          <Edit3 size={14} /> Editar todo
+                        </button>
+                        <button
+                          type="button"
+                          className="button secondary small sa-danger-soft"
+                          onClick={() => {
+                            setTrashConfirm({ kind: 'gym', id: g.id, name: g.name });
+                            setTrashReason('');
+                          }}
+                        >
+                          <Trash2 size={14} /> Papelera
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+                {!filteredGyms.length && (
+                  <p className="muted" style={{ padding: 20 }}>
+                    No se encontraron gimnasios con ese filtro.
+                  </p>
+                )}
               </div>
             </section>
           )}
@@ -705,6 +913,16 @@ export function SuperAdminDashboard({
           {tab === 'users' && (
             <section className="panel">
               <div className="panel-heading">
+                <div>
+                  <span className="eyebrow">DIRECTORIO GLOBAL</span>
+                  <h2>Usuarios, Atletas y Dueños ({filteredUsers.length})</h2>
+                </div>
+                <button type="button" className="button secondary small" onClick={exportUsersCsv}>
+                  <Download size={15} /> Exportar Excel
+                </button>
+              </div>
+
+              <div className="sa-toolbar">
                 <label className="search" style={{ flex: '1 1 260px' }}>
                   <Search size={16} />
                   <input
@@ -735,137 +953,117 @@ export function SuperAdminDashboard({
                 </div>
               </div>
 
-              <div className="table-wrap" style={{ marginTop: 14 }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Usuario</th>
-                      <th>Contacto</th>
-                      <th>Roles / Gimnasios</th>
-                      <th>Plan Personal</th>
-                      <th>Registro</th>
-                      <th>Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.map((u) => (
-                      <tr key={u.id}>
-                        <td>
+              <div className="sa-entity-grid">
+                {filteredUsers.map((u) => (
+                  <article key={u.id} className="sa-entity-card">
+                    <div className="sa-entity-head">
+                      <div className="sa-entity-title">
+                        <span className="sa-avatar-orb">{initials(u.name)}</span>
+                        <div>
                           <div className="inline-actions" style={{ gap: 6 }}>
                             <strong>{u.name}</strong>
                             {u.isSuperAdmin && (
                               <span className="badge green">
-                                <Crown size={11} /> Super Admin
+                                <Crown size={11} /> Admin
                               </span>
                             )}
                           </div>
-                          <small style={{ display: 'block' }}>
+                          <small>
                             {u.username ? `@${u.username} · ` : ''}
                             <code>{u.publicId}</code>
                           </small>
-                        </td>
-                        <td>
-                          <small style={{ display: 'block' }}>{u.email}</small>
-                          <div className="inline-actions" style={{ gap: 6, marginTop: 2 }}>
-                            <span className={`badge ${u.emailVerified ? 'green' : 'amber'}`}>
-                              {u.emailVerified ? 'Verificado' : 'Correo pendiente'}
-                            </span>
-                            {u.phoneNumber && <small>{u.phoneNumber}</small>}
+                        </div>
+                      </div>
+                      <span className={`badge ${u.personalPlan === 'COACH' ? 'green' : ''}`}>
+                        {u.personalPlan === 'COACH' ? 'Gymia Plus' : 'Gratis'}
+                      </span>
+                    </div>
+
+                    <div className="sa-entity-owner">
+                      <strong>{u.email}</strong>
+                      {u.phoneNumber && <small> · {u.phoneNumber}</small>}
+                      <div className="inline-actions" style={{ gap: 6, marginTop: 6 }}>
+                        <span className={`badge ${u.emailVerified ? 'green' : 'amber'}`}>
+                          {u.emailVerified ? 'Correo verificado' : 'Correo pendiente'}
+                        </span>
+                        <small className="muted">Registro: {fmtDate(u.createdAt)}</small>
+                      </div>
+                    </div>
+
+                    {/* Roles in gyms (editable inline!) */}
+                    {u.roles.length > 0 ? (
+                      <div className="sa-roles-box">
+                        {u.roles.map((r) => (
+                          <div key={r.accessId} className="sa-role-row">
+                            <span>{r.tenantName}</span>
+                            <select
+                              aria-label={`Rol en ${r.tenantName}`}
+                              value={r.role}
+                              disabled={busy}
+                              onChange={(e) =>
+                                void runAction({
+                                  action: 'access.setRole',
+                                  accessId: r.accessId,
+                                  role: e.target.value,
+                                })
+                              }
+                            >
+                              <option value="OWNER">Dueño</option>
+                              <option value="RECEPTION">Recepción</option>
+                              <option value="TRAINER">Entrenador</option>
+                              <option value="CLIENT">Socio</option>
+                            </select>
                           </div>
-                        </td>
-                        <td>
-                          {u.roles.length ? (
-                            u.roles.map((r, i) => (
-                              <small key={i} style={{ display: 'block' }}>
-                                <strong>{roleLabels[r.role] || r.role}</strong> · {r.tenantName}
-                              </small>
-                            ))
-                          ) : (
-                            <small className="muted">
-                              Atleta independiente
-                              {u.customGymName ? ` (${u.customGymName})` : ''}
-                            </small>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`badge ${u.personalPlan === 'COACH' ? 'green' : ''}`}>
-                            {u.personalPlan === 'COACH' ? 'Gymia Plus' : 'Gratis'}
-                          </span>
-                          {u.latestPlusSub?.currentPeriodEnd && u.personalPlan === 'COACH' && (
-                            <small style={{ display: 'block', marginTop: 2 }}>
-                              Hasta {fmtDate(u.latestPlusSub.currentPeriodEnd)}
-                            </small>
-                          )}
-                        </td>
-                        <td>{fmtDate(u.createdAt)}</td>
-                        <td>
-                          <div className="inline-actions" style={{ gap: 6 }}>
-                            {u.personalPlan === 'COACH' ? (
-                              <button
-                                type="button"
-                                className="button secondary small"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runAction({
-                                    action: 'user.setPlus',
-                                    userId: u.id,
-                                    personalPlan: 'FREE',
-                                  })
-                                }
-                              >
-                                Quitar Plus
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="button primary small"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runAction({
-                                    action: 'user.setPlus',
-                                    userId: u.id,
-                                    personalPlan: 'COACH',
-                                    days: 30,
-                                  })
-                                }
-                              >
-                                <Sparkles size={13} /> Dar Plus (30d)
-                              </button>
-                            )}
-                            {!u.emailVerified && (
-                              <button
-                                type="button"
-                                className="button secondary small"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runAction({ action: 'user.verifyEmail', userId: u.id })
-                                }
-                              >
-                                <MailCheck size={13} /> Verificar
-                              </button>
-                            )}
-                            {u.id !== admin.id && (
-                              <button
-                                type="button"
-                                className="text-button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void runAction({
-                                    action: 'user.toggleSuperAdmin',
-                                    userId: u.id,
-                                    isSuperAdmin: !u.dbSuperAdmin,
-                                  })
-                                }
-                              >
-                                {u.dbSuperAdmin ? 'Quitar Admin' : 'Hacer Admin'}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        ))}
+                      </div>
+                    ) : (
+                      <small className="muted">
+                        Atleta independiente{u.customGymName ? ` · ${u.customGymName}` : ''}
+                      </small>
+                    )}
+
+                    <div className="sa-entity-foot">
+                      <div className="inline-actions" style={{ gap: 6 }}>
+                        <button
+                          type="button"
+                          className="button primary small"
+                          onClick={() => openUserEditor(u)}
+                        >
+                          <Edit3 size={14} /> Editar todo
+                        </button>
+                        {!u.emailVerified && (
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            disabled={busy}
+                            onClick={() =>
+                              void runAction({ action: 'user.verifyEmail', userId: u.id })
+                            }
+                          >
+                            <MailCheck size={14} /> Verificar
+                          </button>
+                        )}
+                      </div>
+                      {u.id !== admin.id && (
+                        <button
+                          type="button"
+                          className="button secondary small sa-danger-soft"
+                          onClick={() => {
+                            setTrashConfirm({ kind: 'user', id: u.id, name: u.name });
+                            setTrashReason('');
+                          }}
+                        >
+                          <Trash2 size={14} /> Papelera
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+                {!filteredUsers.length && (
+                  <p className="muted" style={{ padding: 20 }}>
+                    No se encontraron usuarios con ese filtro.
+                  </p>
+                )}
               </div>
             </section>
           )}
@@ -887,8 +1085,8 @@ export function SuperAdminDashboard({
                         <th>Gimnasio</th>
                         <th>Plan</th>
                         <th>Ciclo / Monto</th>
-                        <th>Estado</th>
                         <th>Vigencia</th>
+                        <th>Estado (editable)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -905,14 +1103,26 @@ export function SuperAdminDashboard({
                             {money(s.amountCents)} ·{' '}
                             {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
                           </td>
-                          <td>
-                            <span
-                              className={`badge ${s.status === 'ACTIVE' ? 'green' : s.status === 'CANCELLED' ? 'red' : 'amber'}`}
-                            >
-                              {s.status}
-                            </span>
-                          </td>
                           <td>{fmtDate(s.currentPeriodEnd)}</td>
+                          <td>
+                            <select
+                              value={s.status}
+                              disabled={busy}
+                              onChange={(e) =>
+                                void runAction({
+                                  action: 'subscription.update',
+                                  kind: 'SAAS',
+                                  id: s.id,
+                                  status: e.target.value,
+                                })
+                              }
+                            >
+                              <option value="ACTIVE">ACTIVE</option>
+                              <option value="PAUSED">PAUSED</option>
+                              <option value="PAST_DUE">PAST_DUE</option>
+                              <option value="CANCELLED">CANCELLED</option>
+                            </select>
+                          </td>
                         </tr>
                       ))}
                       {!data.saasSubscriptions.length && (
@@ -940,8 +1150,8 @@ export function SuperAdminDashboard({
                       <tr>
                         <th>Usuario</th>
                         <th>Ciclo / Monto</th>
-                        <th>Estado</th>
                         <th>Vigencia</th>
+                        <th>Estado (editable)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -957,14 +1167,25 @@ export function SuperAdminDashboard({
                             {s.amountCents === 0 ? 'Cortesía Admin' : money(s.amountCents)} ·{' '}
                             {s.billingInterval === 'ANNUAL' ? 'Anual' : 'Mensual'}
                           </td>
-                          <td>
-                            <span
-                              className={`badge ${s.status === 'ACTIVE' ? 'green' : s.status === 'CANCELLED' ? 'red' : 'amber'}`}
-                            >
-                              {s.status}
-                            </span>
-                          </td>
                           <td>{fmtDate(s.currentPeriodEnd)}</td>
+                          <td>
+                            <select
+                              value={s.status}
+                              disabled={busy}
+                              onChange={(e) =>
+                                void runAction({
+                                  action: 'subscription.update',
+                                  kind: 'PLUS',
+                                  id: s.id,
+                                  status: e.target.value,
+                                })
+                              }
+                            >
+                              <option value="ACTIVE">ACTIVE</option>
+                              <option value="PAST_DUE">PAST_DUE</option>
+                              <option value="CANCELLED">CANCELLED</option>
+                            </select>
+                          </td>
                         </tr>
                       ))}
                       {!data.athleteSubscriptions.length && (
@@ -1042,14 +1263,173 @@ export function SuperAdminDashboard({
             </div>
           )}
 
-          {/* ======================== TAB 5: AUDIT & LEGAL ======================== */}
+          {/* ======================== TAB 5: 30-DAY TRASH ======================== */}
+          {tab === 'trash' && (
+            <div className="stack">
+              <section className="panel sa-trash-banner">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">PAPELERA DE SEGURIDAD · RETENCIÓN 30 DÍAS</span>
+                    <h2>Elementos eliminados ({data.kpis.trashCount})</h2>
+                    <p className="muted">
+                      Al enviar un usuario, dueño o gimnasio a la papelera se suspende su acceso de
+                      inmediato, pero todos sus datos se conservan durante{' '}
+                      <strong>30 días</strong> por si necesitas restaurarlos. Pasados 30 días se
+                      eliminan automáticamente.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy}
+                    onClick={() => void runAction({ action: 'trash.purgeExpired' })}
+                  >
+                    <Trash2 size={15} /> Limpiar vencidos (+30 días)
+                  </button>
+                </div>
+              </section>
+
+              <div className="personal-grid">
+                {/* Trashed Gyms */}
+                <section className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <span className="eyebrow">GIMNASIOS EN PAPELERA</span>
+                      <h2>Gimnasios ({data.trash.gyms.length})</h2>
+                    </div>
+                  </div>
+                  {data.trash.gyms.length ? (
+                    <div className="stack">
+                      {data.trash.gyms.map((g) => (
+                        <article key={g.id} className="sa-trash-item">
+                          <div>
+                            <div className="inline-actions" style={{ gap: 8 }}>
+                              <strong>{g.name}</strong>
+                              <span className="badge amber">
+                                Se borra en {g.daysRemaining} día(s)
+                              </span>
+                            </div>
+                            <small style={{ display: 'block' }} className="muted">
+                              <code>{g.publicId}</code> · /{g.slug} · {g.membersCount} socios
+                            </small>
+                            {g.deletedReason && (
+                              <small style={{ display: 'block', marginTop: 4 }}>
+                                Motivo: {g.deletedReason}
+                              </small>
+                            )}
+                          </div>
+                          <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
+                            <button
+                              type="button"
+                              className="button primary small"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction({ action: 'gym.restore', tenantId: g.id })
+                              }
+                            >
+                              <RotateCcw size={14} /> Restaurar
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary small sa-danger-soft"
+                              disabled={busy}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `¿Eliminar DEFINITIVAMENTE el gimnasio "${g.name}" y todos sus registros? Esta acción no se puede deshacer.`,
+                                  )
+                                ) {
+                                  void runAction({ action: 'gym.purge', tenantId: g.id });
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} /> Borrar definitivo
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted">No hay gimnasios en la papelera.</p>
+                  )}
+                </section>
+
+                {/* Trashed Users */}
+                <section className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <span className="eyebrow">USUARIOS Y DUEÑOS EN PAPELERA</span>
+                      <h2>Usuarios ({data.trash.users.length})</h2>
+                    </div>
+                  </div>
+                  {data.trash.users.length ? (
+                    <div className="stack">
+                      {data.trash.users.map((u) => (
+                        <article key={u.id} className="sa-trash-item">
+                          <div>
+                            <div className="inline-actions" style={{ gap: 8 }}>
+                              <strong>{u.name}</strong>
+                              <span className="badge amber">
+                                Se borra en {u.daysRemaining} día(s)
+                              </span>
+                            </div>
+                            <small style={{ display: 'block' }} className="muted">
+                              {u.email} {u.username ? `· @${u.username}` : ''} ·{' '}
+                              <code>{u.publicId}</code>
+                            </small>
+                            {u.deletedReason && (
+                              <small style={{ display: 'block', marginTop: 4 }}>
+                                Motivo: {u.deletedReason}
+                              </small>
+                            )}
+                          </div>
+                          <div className="inline-actions" style={{ gap: 8, marginTop: 10 }}>
+                            <button
+                              type="button"
+                              className="button primary small"
+                              disabled={busy}
+                              onClick={() =>
+                                void runAction({ action: 'user.restore', userId: u.id })
+                              }
+                            >
+                              <RotateCcw size={14} /> Restaurar
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary small sa-danger-soft"
+                              disabled={busy}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `¿Eliminar DEFINITIVAMENTE la cuenta de "${u.name}"? Esta acción no se puede deshacer.`,
+                                  )
+                                ) {
+                                  void runAction({ action: 'user.purge', userId: u.id });
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} /> Borrar definitivo
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted">No hay usuarios en la papelera.</p>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* ======================== TAB 6: AUDIT & LEGAL ======================== */}
           {tab === 'activity' && (
             <div className="personal-grid">
               <section className="panel">
                 <div className="panel-heading">
                   <div>
                     <span className="eyebrow">BITÁCORA GLOBAL</span>
-                    <h2>Últimas acciones en gimnasios</h2>
+                    <h2>Últimas acciones</h2>
                   </div>
                 </div>
                 <div className="table-wrap">
@@ -1101,7 +1481,8 @@ export function SuperAdminDashboard({
                             <small style={{ display: 'block' }}>{a.flow}</small>
                           </td>
                           <td>
-                            {money(a.amountCents)} ({a.billingInterval === 'ANNUAL' ? 'Anual' : 'Mes'})
+                            {money(a.amountCents)} (
+                            {a.billingInterval === 'ANNUAL' ? 'Anual' : 'Mes'})
                           </td>
                           <td>
                             <code>{a.documentVersion}</code>
@@ -1127,7 +1508,7 @@ export function SuperAdminDashboard({
 
       {/* Mobile Floating Dock */}
       <nav className="ios-floating-dock" aria-label="Menú inferior Super Admin">
-        {navItems.map((item) => {
+        {navItems.slice(0, 5).map((item) => {
           const Icon = item.icon;
           return (
             <button
@@ -1143,7 +1524,7 @@ export function SuperAdminDashboard({
         })}
       </nav>
 
-      {/* Modal: Change Gym Plan / Grant Courtesy */}
+      {/* ==================== MODAL 1: EDIT FULL GYM ==================== */}
       {editingGym && (
         <div
           className="modal-backdrop"
@@ -1151,10 +1532,10 @@ export function SuperAdminDashboard({
           aria-modal="true"
           onClick={() => setEditingGym(null)}
         >
-          <section className="modal" onClick={(e) => e.stopPropagation()}>
+          <section className="modal sa-edit-modal" onClick={(e) => e.stopPropagation()}>
             <div className="panel-heading">
               <div>
-                <span className="eyebrow">ASIGNACIÓN MANUAL DE PLAN</span>
+                <span className="eyebrow">EDITAR GIMNASIO · {editingGym.publicId}</span>
                 <h2>{editingGym.name}</h2>
               </div>
               <button
@@ -1166,58 +1547,482 @@ export function SuperAdminDashboard({
                 <X size={18} />
               </button>
             </div>
-            <p className="muted" style={{ marginBottom: 14 }}>
-              Útil para activar cortesías, demos o pagos directos en efectivo/transferencia fuera de
-              Mercado Pago.
-            </p>
+
             <form
               className="stack"
               onSubmit={(e) => {
                 e.preventDefault();
                 void runAction({
-                  action: 'gym.setPlan',
+                  action: 'gym.edit',
                   tenantId: editingGym.id,
-                  saasPlan: grantPlan,
-                  days: grantPlan === 'FREE' ? null : Number(grantDays) || null,
+                  name: gymForm.name,
+                  slug: gymForm.slug,
+                  color: gymForm.color,
+                  timezone: gymForm.timezone,
+                  capacity: Number(gymForm.capacity) || 80,
+                  comfortableCapacity: Number(gymForm.comfortableCapacity) || 50,
+                  saasPlan: gymForm.saasPlan,
+                  expiresMode: gymForm.expiresMode,
+                  days: gymForm.expiresMode === 'DAYS' ? Number(gymForm.days) || 30 : undefined,
+                  whatsappMode: gymForm.whatsappMode,
                 }).then((ok) => ok && setEditingGym(null));
               }}
             >
-              <label className="field">
-                Plan SaaS
-                <select
-                  value={grantPlan}
-                  onChange={(e) => setGrantPlan(e.target.value as keyof typeof saasPlans)}
-                >
-                  {(Object.keys(saasPlans) as (keyof typeof saasPlans)[]).map((k) => (
-                    <option key={k} value={k}>
-                      {saasPlans[k].name} (
-                      {saasPlans[k].priceCents ? `${money(saasPlans[k].priceCents)}/mes` : 'Gratis'})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {grantPlan !== 'FREE' && (
-                <label className="field">
-                  Duración / Vigencia
-                  <select value={grantDays} onChange={(e) => setGrantDays(e.target.value)}>
-                    <option value="15">15 días (prueba)</option>
-                    <option value="30">30 días (1 mes)</option>
-                    <option value="90">90 días (3 meses)</option>
-                    <option value="365">365 días (1 año)</option>
-                    <option value="0">Sin fecha de vencimiento (cortesía indefinida)</option>
+              <div className="gc-grid-2">
+                <label className="gc-field">
+                  <span>Nombre del gimnasio</span>
+                  <input
+                    value={gymForm.name}
+                    onChange={(e) => setGymForm((f) => ({ ...f, name: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Identificador (slug)</span>
+                  <input
+                    value={gymForm.slug}
+                    onChange={(e) =>
+                      setGymForm((f) => ({
+                        ...f,
+                        slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                      }))
+                    }
+                    required
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Plan SaaS</span>
+                  <select
+                    value={gymForm.saasPlan}
+                    onChange={(e) =>
+                      setGymForm((f) => ({
+                        ...f,
+                        saasPlan: e.target.value as keyof typeof saasPlans,
+                      }))
+                    }
+                  >
+                    {(Object.keys(saasPlans) as (keyof typeof saasPlans)[]).map((k) => (
+                      <option key={k} value={k}>
+                        {saasPlans[k].name} (
+                        {saasPlans[k].priceCents ? `${money(saasPlans[k].priceCents)}/mes` : 'Gratis'})
+                      </option>
+                    ))}
                   </select>
                 </label>
-              )}
+                <label className="gc-field">
+                  <span>Vigencia del plan</span>
+                  <select
+                    value={gymForm.expiresMode}
+                    onChange={(e) =>
+                      setGymForm((f) => ({
+                        ...f,
+                        expiresMode: e.target.value as 'KEEP' | 'NONE' | 'DAYS',
+                      }))
+                    }
+                  >
+                    <option value="KEEP">Conservar vigencia actual</option>
+                    <option value="DAYS">Definir nueva duración en días</option>
+                    <option value="NONE">Sin vencimiento (cortesía indefinida)</option>
+                  </select>
+                </label>
+                {gymForm.expiresMode === 'DAYS' && gymForm.saasPlan !== 'FREE' && (
+                  <label className="gc-field">
+                    <span>Días de vigencia desde hoy</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={gymForm.days}
+                      onChange={(e) => setGymForm((f) => ({ ...f, days: e.target.value }))}
+                    />
+                  </label>
+                )}
+                <label className="gc-field">
+                  <span>Modo WhatsApp</span>
+                  <select
+                    value={gymForm.whatsappMode}
+                    onChange={(e) =>
+                      setGymForm((f) => ({
+                        ...f,
+                        whatsappMode: e.target.value as 'FREE_LINK' | 'API',
+                      }))
+                    }
+                  >
+                    <option value="FREE_LINK">Gratis (1 clic WhatsApp Web)</option>
+                    <option value="API">API Automática</option>
+                  </select>
+                </label>
+                <label className="gc-field">
+                  <span>Capacidad máxima</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={gymForm.capacity}
+                    onChange={(e) => setGymForm((f) => ({ ...f, capacity: e.target.value }))}
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Capacidad cómoda</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={gymForm.comfortableCapacity}
+                    onChange={(e) =>
+                      setGymForm((f) => ({ ...f, comfortableCapacity: e.target.value }))
+                    }
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Zona horaria</span>
+                  <input
+                    value={gymForm.timezone}
+                    onChange={(e) => setGymForm((f) => ({ ...f, timezone: e.target.value }))}
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Color de marca</span>
+                  <input
+                    type="color"
+                    value={gymForm.color}
+                    onChange={(e) => setGymForm((f) => ({ ...f, color: e.target.value }))}
+                  />
+                </label>
+              </div>
 
+              <div className="inline-actions" style={{ justifyContent: 'space-between', marginTop: 8 }}>
+                <div className="inline-actions">
+                  <button type="submit" className="button primary" disabled={busy}>
+                    <Check size={16} /> Guardar cambios
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setEditingGym(null)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="button secondary small sa-danger-soft"
+                  onClick={() => {
+                    const g = editingGym;
+                    setEditingGym(null);
+                    setTrashConfirm({ kind: 'gym', id: g.id, name: g.name });
+                    setTrashReason('');
+                  }}
+                >
+                  <Trash2 size={14} /> Enviar a papelera
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* ==================== MODAL 2: EDIT FULL USER ==================== */}
+      {editingUser && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingUser(null)}
+        >
+          <section className="modal sa-edit-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">EDITAR USUARIO · {editingUser.publicId}</span>
+                <h2>{editingUser.name}</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Cerrar"
+                onClick={() => setEditingUser(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction({
+                  action: 'user.edit',
+                  userId: editingUser.id,
+                  name: userForm.name,
+                  email: userForm.email,
+                  username: userForm.username,
+                  phoneNumber: userForm.phoneNumber,
+                  emailVerified: userForm.emailVerified,
+                  personalPlan: userForm.personalPlan,
+                  plusDays: Number(userForm.plusDays) || 30,
+                  isSuperAdmin: userForm.isSuperAdmin,
+                }).then((ok) => ok && setEditingUser(null));
+              }}
+            >
+              <div className="gc-grid-2">
+                <label className="gc-field">
+                  <span>Nombre completo</span>
+                  <input
+                    value={userForm.name}
+                    onChange={(e) => setUserForm((f) => ({ ...f, name: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Correo electrónico</span>
+                  <input
+                    type="email"
+                    value={userForm.email}
+                    onChange={(e) => setUserForm((f) => ({ ...f, email: e.target.value }))}
+                    required
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>@usuario (sin @)</span>
+                  <input
+                    value={userForm.username}
+                    onChange={(e) => setUserForm((f) => ({ ...f, username: e.target.value }))}
+                    placeholder="ej. carlos_fit"
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Teléfono</span>
+                  <input
+                    value={userForm.phoneNumber}
+                    onChange={(e) => setUserForm((f) => ({ ...f, phoneNumber: e.target.value }))}
+                    placeholder="+52 55 1234 5678"
+                  />
+                </label>
+                <label className="gc-field">
+                  <span>Plan personal (Gymia Plus)</span>
+                  <select
+                    value={userForm.personalPlan}
+                    onChange={(e) =>
+                      setUserForm((f) => ({
+                        ...f,
+                        personalPlan: e.target.value as 'FREE' | 'COACH',
+                      }))
+                    }
+                  >
+                    <option value="FREE">Gratis</option>
+                    <option value="COACH">Gymia Plus activo</option>
+                  </select>
+                </label>
+                {userForm.personalPlan === 'COACH' && (
+                  <label className="gc-field">
+                    <span>Días de cortesía Plus (si se activa)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={userForm.plusDays}
+                      onChange={(e) => setUserForm((f) => ({ ...f, plusDays: e.target.value }))}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="sa-checkbox-row">
+                <label className="gc-override-check">
+                  <input
+                    type="checkbox"
+                    checked={userForm.emailVerified}
+                    onChange={(e) =>
+                      setUserForm((f) => ({ ...f, emailVerified: e.target.checked }))
+                    }
+                  />
+                  <span>Correo electrónico verificado</span>
+                </label>
+                {editingUser.id !== admin.id && (
+                  <label className="gc-override-check">
+                    <input
+                      type="checkbox"
+                      checked={userForm.isSuperAdmin}
+                      onChange={(e) =>
+                        setUserForm((f) => ({ ...f, isSuperAdmin: e.target.checked }))
+                      }
+                    />
+                    <span>Conceder permiso de Super Admin</span>
+                  </label>
+                )}
+              </div>
+
+              <div className="inline-actions" style={{ justifyContent: 'space-between', marginTop: 8 }}>
+                <div className="inline-actions">
+                  <button type="submit" className="button primary" disabled={busy}>
+                    <Check size={16} /> Guardar cambios
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setEditingUser(null)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                {editingUser.id !== admin.id && (
+                  <button
+                    type="button"
+                    className="button secondary small sa-danger-soft"
+                    onClick={() => {
+                      const u = editingUser;
+                      setEditingUser(null);
+                      setTrashConfirm({ kind: 'user', id: u.id, name: u.name });
+                      setTrashReason('');
+                    }}
+                  >
+                    <Trash2 size={14} /> Enviar a papelera
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* ==================== MODAL 3: SEND TO 30-DAY TRASH ==================== */}
+      {trashConfirm && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setTrashConfirm(null)}
+        >
+          <section className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">PAPELERA DE 30 DÍAS</span>
+                <h2>Enviar a papelera: {trashConfirm.name}</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Cerrar"
+                onClick={() => setTrashConfirm(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="athlete-warn-pill" style={{ marginBottom: 12 }}>
+              <AlertTriangle size={16} />
+              <span>
+                No se borrará hoy. Se suspenderá su acceso y permanecerá en la Papelera por{' '}
+                <strong>30 días</strong> antes de eliminarse definitivamente. Podrás restaurarlo en
+                cualquier momento.
+              </span>
+            </div>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(
+                  trashConfirm.kind === 'gym'
+                    ? { action: 'gym.trash', tenantId: trashConfirm.id, reason: trashReason }
+                    : { action: 'user.trash', userId: trashConfirm.id, reason: trashReason },
+                ).then((ok) => ok && setTrashConfirm(null));
+              }}
+            >
+              <label className="gc-field">
+                <span>Motivo (opcional)</span>
+                <input
+                  value={trashReason}
+                  onChange={(e) => setTrashReason(e.target.value)}
+                  placeholder="Ej. Cuenta duplicada, prueba terminada, falta de pago…"
+                />
+              </label>
               <div className="inline-actions">
-                <button type="submit" className="button primary" disabled={busy}>
-                  <Check size={16} /> Guardar plan
+                <button
+                  type="submit"
+                  className="button primary sa-danger-btn"
+                  disabled={busy}
+                >
+                  <Trash2 size={15} /> Sí, enviar a papelera (30 días)
                 </button>
                 <button
                   type="button"
                   className="button secondary"
-                  onClick={() => setEditingGym(null)}
+                  onClick={() => setTrashConfirm(null)}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {/* ==================== MODAL 4: GLOBAL ANNOUNCEMENT ==================== */}
+      {announceOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setAnnounceOpen(false)}
+        >
+          <section className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-heading">
+              <div>
+                <span className="eyebrow">COMUNICADO OFICIAL GYMIA</span>
+                <h2>Enviar aviso interno</h2>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Cerrar"
+                onClick={() => setAnnounceOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction({
+                  action: 'announcement.send',
+                  audience: announceAudience,
+                  message: announceMessage,
+                }).then((ok) => {
+                  if (ok) {
+                    setAnnounceMessage('');
+                    setAnnounceOpen(false);
+                  }
+                });
+              }}
+            >
+              <label className="gc-field">
+                <span>¿Quién recibirá este aviso?</span>
+                <select
+                  value={announceAudience}
+                  onChange={(e) => setAnnounceAudience(e.target.value as 'OWNERS' | 'ALL')}
+                >
+                  <option value="OWNERS">Solo dueños de gimnasio (panel /gym)</option>
+                  <option value="ALL">Todos los usuarios registrados (app /personal)</option>
+                </select>
+              </label>
+              <label className="gc-field">
+                <span>Mensaje</span>
+                <textarea
+                  rows={3}
+                  minLength={5}
+                  maxLength={500}
+                  required
+                  value={announceMessage}
+                  onChange={(e) => setAnnounceMessage(e.target.value)}
+                  placeholder="Ej. Nueva función disponible: ya puedes crear clases fijas semanales y enviar avisos gratis por WhatsApp."
+                />
+              </label>
+              <div className="inline-actions">
+                <button type="submit" className="button primary" disabled={busy}>
+                  <Megaphone size={15} /> Enviar aviso ahora
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  onClick={() => setAnnounceOpen(false)}
                 >
                   Cancelar
                 </button>
@@ -1236,9 +2041,7 @@ export function SuperAdminAccessDenied() {
       <div className="sa-login-card" style={{ textAlign: 'center' }}>
         <ShieldAlert size={40} style={{ margin: '0 auto 10px', color: '#dc2626' }} />
         <h1>Acceso restringido</h1>
-        <p className="sa-login-sub">
-          Esta zona es exclusiva para el dueño del sistema GymIA.
-        </p>
+        <p className="sa-login-sub">Esta zona es exclusiva para el dueño del sistema GymIA.</p>
         <Link href="/admin/login" className="button primary wide">
           Ir a inicio de sesión Super Admin
         </Link>

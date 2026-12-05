@@ -65,6 +65,8 @@ model User {
   image String?
   avatar UserAvatar?
   isSuperAdmin Boolean @default(false)
+  deletedAt DateTime?
+  deletedReason String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sessions Session[]
@@ -145,6 +147,8 @@ model Tenant {
   whatsappTemplateExpired String @default("Hola {nombre}, tu membresía en {gym} venció el {vence}. Renueva en recepción y sigue entrenando con todo.")
   whatsappTemplateWelcome String @default("¡Bienvenido a {gym}, {nombre}! Ya puedes entrar con tu código {codigo} o tu usuario @{usuario}.")
   whatsappTemplateDebt String @default("Hola {nombre}, tienes un saldo pendiente de {adeudo} en {gym}. Puedes abonarlo cuando gustes en recepción.")
+  deletedAt DateTime?
+  deletedReason String?
   createdAt DateTime @default(now())
   accesses Access[]
   branches Branch[]

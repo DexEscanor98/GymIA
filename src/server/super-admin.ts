@@ -6,6 +6,7 @@ import { effectivePlan, personalPlusPricing, saasPlans } from '@/lib/saas-plans'
 import { billingCheckoutIsConfigured } from './legal-acceptance';
 
 const DEFAULT_SUPER_ADMIN_EMAILS = ['bytecservissoluciones@gmail.com'];
+export const TRASH_RETENTION_DAYS = 30;
 
 export function getSuperAdminEmailList(): string[] {
   const raw = process.env.SUPER_ADMIN_EMAILS?.trim();
@@ -21,7 +22,9 @@ export function getSuperAdminEmailList(): string[] {
 export function isSuperAdminRecord(user: {
   email: string;
   isSuperAdmin?: boolean | null;
+  deletedAt?: Date | null;
 }): boolean {
+  if (user.deletedAt) return false;
   if (user.isSuperAdmin) return true;
   return getSuperAdminEmailList().includes(user.email.trim().toLowerCase());
 }
@@ -31,7 +34,14 @@ export async function getSuperAdminSession() {
   if (!session) return null;
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, name: true, email: true, publicId: true, isSuperAdmin: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      publicId: true,
+      isSuperAdmin: true,
+      deletedAt: true,
+    },
   });
   if (!user || !isSuperAdminRecord(user)) return null;
   return user;
@@ -42,12 +52,81 @@ export async function requireSuperAdmin() {
   ensure(session, 'Inicia sesión para continuar.', 401);
   const user = await db.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, name: true, email: true, publicId: true, isSuperAdmin: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      publicId: true,
+      isSuperAdmin: true,
+      deletedAt: true,
+    },
   });
   if (!user || !isSuperAdminRecord(user)) {
     throw new AppError('Acceso exclusivo para el Super Admin dueño del sistema GymIA.', 403);
   }
   return user;
+}
+
+export async function permanentlyDeleteTenant(tenantId: string) {
+  await db.$transaction(async (tx) => {
+    await tx.groupClassBooking.deleteMany({ where: { tenantId } });
+    await tx.groupClass.deleteMany({ where: { tenantId } });
+    await tx.sale.deleteMany({ where: { tenantId } });
+    await tx.cashMovement.deleteMany({ where: { tenantId } });
+    await tx.shift.deleteMany({ where: { tenantId } });
+    await tx.stockMovement.deleteMany({ where: { tenantId } });
+    await tx.visit.deleteMany({ where: { tenantId } });
+    await tx.staffAttendance.deleteMany({ where: { tenantId } });
+    await tx.appointment.deleteMany({ where: { tenantId } });
+    await tx.schedule.deleteMany({ where: { tenantId } });
+    await tx.scheduleException.deleteMany({ where: { tenantId } });
+    await tx.freezeRequest.deleteMany({ where: { tenantId } });
+    await tx.notification.deleteMany({ where: { tenantId } });
+    await tx.appNotification.deleteMany({ where: { tenantId } });
+    await tx.auditLog.deleteMany({ where: { tenantId } });
+    await tx.membership.deleteMany({ where: { tenantId } });
+    await tx.member.deleteMany({ where: { tenantId } });
+    await tx.plan.deleteMany({ where: { tenantId } });
+    await tx.product.deleteMany({ where: { tenantId } });
+    await tx.branch.deleteMany({ where: { tenantId } });
+    await tx.access.deleteMany({ where: { tenantId } });
+    await tx.tenant.delete({ where: { id: tenantId } });
+  });
+}
+
+export async function permanentlyDeleteUser(userId: string) {
+  await db.$transaction(async (tx) => {
+    await tx.member.updateMany({ where: { userId }, data: { userId: null } });
+    await tx.staffAttendance.deleteMany({ where: { userId } });
+    await tx.appNotification.deleteMany({ where: { userId } });
+    await tx.access.deleteMany({ where: { userId } });
+    await tx.user.delete({ where: { id: userId } });
+  });
+}
+
+export async function purgeExpiredTrash(now = new Date()) {
+  const cutoff = new Date(now.getTime() - TRASH_RETENTION_DAYS * DAY_MS);
+  const [expiredTenants, expiredUsers] = await Promise.all([
+    db.tenant.findMany({ where: { deletedAt: { lte: cutoff } }, select: { id: true } }),
+    db.user.findMany({
+      where: { deletedAt: { lte: cutoff }, isSuperAdmin: false },
+      select: { id: true },
+    }),
+  ]);
+
+  let purgedGyms = 0;
+  for (const t of expiredTenants) {
+    await permanentlyDeleteTenant(t.id);
+    purgedGyms += 1;
+  }
+
+  let purgedUsers = 0;
+  for (const u of expiredUsers) {
+    await permanentlyDeleteUser(u.id);
+    purgedUsers += 1;
+  }
+
+  return { purgedGyms, purgedUsers };
 }
 
 export async function loadSuperAdminDashboard() {
@@ -63,7 +142,9 @@ export async function loadSuperAdminDashboard() {
     visitsToday,
     activeGroupClasses,
     tenants,
+    trashedTenants,
     users,
+    trashedUsers,
     saasSubscriptions,
     athleteSubscriptions,
     nutritionistRequests,
@@ -71,14 +152,15 @@ export async function loadSuperAdminDashboard() {
     recentLegalAcceptances,
     sales30dAgg,
   ] = await Promise.all([
-    db.user.count(),
-    db.tenant.count(),
-    db.member.count(),
+    db.user.count({ where: { deletedAt: null } }),
+    db.tenant.count({ where: { deletedAt: null } }),
+    db.member.count({ where: { tenant: { deletedAt: null } } }),
     db.visit.count({ where: { enteredAt: { gte: startOfToday } } }),
-    db.groupClass.count({ where: { cancelledAt: null } }),
+    db.groupClass.count({ where: { cancelledAt: null, tenant: { deletedAt: null } } }),
     db.tenant.findMany({
+      where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      take: 250,
       include: {
         accesses: {
           where: { active: true },
@@ -105,9 +187,18 @@ export async function loadSuperAdminDashboard() {
         },
       },
     }),
+    db.tenant.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'desc' },
+      take: 100,
+      include: {
+        _count: { select: { branches: true, members: true } },
+      },
+    }),
     db.user.findMany({
+      where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
-      take: 300,
+      take: 350,
       select: {
         id: true,
         publicId: true,
@@ -140,10 +231,26 @@ export async function loadSuperAdminDashboard() {
         accesses: {
           where: { active: true },
           select: {
+            id: true,
             role: true,
             tenant: { select: { id: true, name: true, slug: true } },
           },
         },
+      },
+    }),
+    db.user.findMany({
+      where: { deletedAt: { not: null } },
+      orderBy: { deletedAt: 'desc' },
+      take: 150,
+      select: {
+        id: true,
+        publicId: true,
+        name: true,
+        email: true,
+        username: true,
+        deletedAt: true,
+        deletedReason: true,
+        createdAt: true,
       },
     }),
     db.saasSubscription.findMany({
@@ -179,7 +286,7 @@ export async function loadSuperAdminDashboard() {
     }),
     db.auditLog.findMany({
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: 60,
     }),
     db.legalAcceptance.findMany({
       orderBy: { acceptedAt: 'desc' },
@@ -211,7 +318,9 @@ export async function loadSuperAdminDashboard() {
       estimatedGymMrrCents += saasPlans[activePlan].priceCents;
     }
     const ownerAccess = t.accesses.find((a) => a.role === 'OWNER');
-    const staffCount = t.accesses.filter((a) => ['OWNER', 'RECEPTION', 'TRAINER'].includes(a.role)).length;
+    const staffCount = t.accesses.filter((a) =>
+      ['OWNER', 'RECEPTION', 'TRAINER'].includes(a.role),
+    ).length;
     const latestSub = t.saasSubscriptions[0] || null;
     return {
       id: t.id,
@@ -220,6 +329,8 @@ export async function loadSuperAdminDashboard() {
       slug: t.slug,
       color: t.color,
       timezone: t.timezone,
+      capacity: t.capacity,
+      comfortableCapacity: t.comfortableCapacity,
       saasPlan: t.saasPlan,
       effectivePlan: activePlan,
       subscriptionExpiresAt: t.subscriptionExpiresAt,
@@ -275,6 +386,7 @@ export async function loadSuperAdminDashboard() {
       customGymName: u.athleteProfile?.customGymName || '',
       latestPlusSub: u.athleteProfile?.subscriptions[0] || null,
       roles: u.accesses.map((a) => ({
+        accessId: a.id,
         role: a.role,
         tenantId: a.tenant.id,
         tenantName: a.tenant.name,
@@ -282,7 +394,16 @@ export async function loadSuperAdminDashboard() {
     };
   });
 
-  const tenantNameMap = new Map(tenants.map((t) => [t.id, t.name]));
+  const daysUntilPurge = (deletedAt: Date | null) => {
+    if (!deletedAt) return TRASH_RETENTION_DAYS;
+    const purgeTime = deletedAt.getTime() + TRASH_RETENTION_DAYS * DAY_MS;
+    return Math.max(0, Math.ceil((purgeTime - now.getTime()) / DAY_MS));
+  };
+
+  const tenantNameMap = new Map([
+    ...tenants.map((t) => [t.id, t.name] as const),
+    ...trashedTenants.map((t) => [t.id, `${t.name} (Papelera)`] as const),
+  ]);
 
   return {
     generatedAt: now.toISOString(),
@@ -301,12 +422,15 @@ export async function loadSuperAdminDashboard() {
       estimatedTotalMrrCents: estimatedGymMrrCents + estimatedPlusMrrCents,
       gymSales30dCents: sales30dAgg._sum.totalCents || 0,
       gymSales30dCount: sales30dAgg._count._all || 0,
+      trashCount: trashedTenants.length + trashedUsers.length,
     },
     planDistribution,
     systemHealth: {
       mercadoPagoConfigured: billingCheckoutIsConfigured(),
       paymentMode: process.env.GYMIA_PAYMENT_MODE || 'production',
-      emailConfigured: Boolean(process.env.BREVO_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim()),
+      emailConfigured: Boolean(
+        process.env.BREVO_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim(),
+      ),
       smsConfigured: Boolean(
         process.env.TWILIO_ACCOUNT_SID?.trim() &&
           process.env.TWILIO_AUTH_TOKEN?.trim() &&
@@ -316,6 +440,37 @@ export async function loadSuperAdminDashboard() {
     },
     gyms: enrichedGyms,
     users: enrichedUsers,
+    trash: {
+      retentionDays: TRASH_RETENTION_DAYS,
+      gyms: trashedTenants.map((t) => ({
+        id: t.id,
+        publicId: t.publicId,
+        name: t.name,
+        slug: t.slug,
+        saasPlan: t.saasPlan,
+        membersCount: t._count.members,
+        branchesCount: t._count.branches,
+        deletedAt: t.deletedAt,
+        deletedReason: t.deletedReason,
+        daysRemaining: daysUntilPurge(t.deletedAt),
+        purgeAt: t.deletedAt
+          ? new Date(t.deletedAt.getTime() + TRASH_RETENTION_DAYS * DAY_MS)
+          : null,
+      })),
+      users: trashedUsers.map((u) => ({
+        id: u.id,
+        publicId: u.publicId,
+        name: u.name,
+        email: u.email,
+        username: u.username,
+        deletedAt: u.deletedAt,
+        deletedReason: u.deletedReason,
+        daysRemaining: daysUntilPurge(u.deletedAt),
+        purgeAt: u.deletedAt
+          ? new Date(u.deletedAt.getTime() + TRASH_RETENTION_DAYS * DAY_MS)
+          : null,
+      })),
+    },
     saasSubscriptions: saasSubscriptions.map((s) => ({
       id: s.id,
       tenantId: s.tenantId,
@@ -371,5 +526,3 @@ export async function loadSuperAdminDashboard() {
     })),
   };
 }
-
-export type SuperAdminDashboardData = Awaited<ReturnType<typeof loadSuperAdminDashboard>>;

@@ -13,12 +13,20 @@ export async function GET(request: Request) {
     const portal = new URL(request.url).searchParams.get('portal');
     ensure(portal === 'user' || portal === 'gym' || portal === 'admin', 'Portal no válido.', 400);
 
-    if (portal === 'admin') {
-      const user = await db.user.findUnique({
-        where: { id: session.user.id },
-        select: { email: true, isSuperAdmin: true },
+    const account = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: { email: true, isSuperAdmin: true, deletedAt: true },
+    });
+    if (!account || account.deletedAt) {
+      return json({
+        allowed: false,
+        redirectTo: '/login',
+        error: 'Esta cuenta está suspendida o en papelera. Contacta al administrador de GymIA.',
       });
-      if (!user || !isSuperAdminRecord(user)) {
+    }
+
+    if (portal === 'admin') {
+      if (!isSuperAdminRecord(account)) {
         return json({
           allowed: false,
           redirectTo: '/login',
@@ -32,6 +40,7 @@ export async function GET(request: Request) {
       where: {
         userId: session.user.id,
         active: true,
+        tenant: { deletedAt: null },
         role: { in: ['OWNER', 'RECEPTION', 'TRAINER'] },
       },
       select: { role: true },

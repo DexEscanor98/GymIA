@@ -12,7 +12,13 @@ export async function context(
   ensure(session, 'Inicia sesión para continuar.', 401);
   if (options.requireVerifiedContacts === true) await requireVerifiedContacts(session.user.id);
   const access = await db.access.findFirst({
-    where: { userId: session.user.id, active: true, ...(tenantId ? { tenantId } : {}) },
+    where: {
+      userId: session.user.id,
+      active: true,
+      user: { deletedAt: null },
+      tenant: { deletedAt: null },
+      ...(tenantId ? { tenantId } : {}),
+    },
     include: { tenant: true },
     orderBy: { id: 'asc' },
   });
