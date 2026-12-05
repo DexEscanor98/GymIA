@@ -52,6 +52,7 @@ import { ExcelImportDialog } from './excel-import-dialog';
 import { WhatsAppNoticesPanel } from './whatsapp-notices-panel';
 import { PosCartDialog } from './pos-cart-dialog';
 import { GroupClassesPanel } from './group-classes-panel';
+import { AppSkeleton } from './app-skeleton';
 import { downloadCsvExcel, printCashCutReport, printThermalTicket } from '@/lib/export-reports';
 import {
   addOfflineSale,
@@ -135,21 +136,23 @@ const saasPlanKey = (value: string): keyof typeof saasPlans =>
 export function Dashboard({
   user,
   legalCheckoutReady,
+  initialData = null,
 }: {
   user: { name: string; email: string };
   legalCheckoutReady: boolean;
+  initialData?: WorkspaceData | null;
 }) {
-  const [w, setW] = useState<WorkspaceData | null>(null),
+  const [w, setW] = useState<WorkspaceData | null>(initialData),
     [selectedSaasPlan, setSelectedSaasPlan] = useState<keyof typeof saasPlans>('FREE'),
     [page, setPage] = useState<Page>('overview'),
-    [loading, setLoading] = useState(true),
+    [loading, setLoading] = useState(!initialData),
     [isOnline, setIsOnline] = useState(true),
     [offlineSnapshot, setOfflineSnapshot] = useState<OfflineSnapshot | null>(null),
     [offlineSales, setOfflineSales] = useState<QueuedOfflineSale[]>([]),
     [error, setError] = useState(''),
     [toast, setToast] = useState(''),
     [tenant, setTenant] = useState(''),
-    [branch, setBranch] = useState(''),
+    [branch, setBranch] = useState(initialData?.branches[0]?.id || ''),
     [reportDay, setReportDay] = useState(''),
     [search, setSearch] = useState(''),
     [busy, setBusy] = useState(false),
@@ -175,6 +178,7 @@ export function Dashboard({
   } | null>(null);
   const scanLock = useRef(false);
   const qrDialog = useRef<HTMLDialogElement>(null);
+  const skipFirstLoadRef = useRef(Boolean(initialData));
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (tenant) params.set('tenant', tenant);
@@ -227,6 +231,10 @@ export function Dashboard({
     setLoading(false);
   }, [tenant, reportDay]);
   useEffect(() => {
+    if (skipFirstLoadRef.current) {
+      skipFirstLoadRef.current = false;
+      return;
+    }
     void load().catch(() => {
       void getOfflineSnapshot(tenant || undefined).then((cached) => {
         if (cached) setOfflineSnapshot(cached);
@@ -235,7 +243,7 @@ export function Dashboard({
         setLoading(false);
       });
     });
-  }, [load]);
+  }, [load, tenant]);
   useEffect(() => {
     setIsOnline(navigator.onLine);
     const refresh = () => {
@@ -476,13 +484,7 @@ export function Dashboard({
       scanLock.current = false;
     }, 1800);
   }
-  if (loading)
-    return (
-      <main className="loading">
-        <Activity size={35} />
-        <h2>Preparando tu gimnasio…</h2>
-      </main>
-    );
+  if (loading) return <AppSkeleton variant="gym" />;
   if (!w && offlineSnapshot) return <OfflineSalesDesk snapshot={offlineSnapshot} />;
   if (!w)
     return (

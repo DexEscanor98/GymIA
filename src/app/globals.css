@@ -9197,3 +9197,112 @@ dialog[open],
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ============================================================================
+   Apple Liquid Glass Shimmer Skeletons (Zero Blank Loading Flash)
+   ============================================================================ */
+.skeleton-page {
+  min-height: 100vh;
+  padding: 16px clamp(12px, 3vw, 28px) 60px;
+}
+
+.skeleton-topbar {
+  max-width: 1200px;
+  margin: 0 auto 22px;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skeleton-nav-group {
+  display: flex;
+  gap: 8px;
+}
+
+.skeleton-shell {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: grid;
+  gap: 18px;
+}
+
+.skeleton-hero-card {
+  padding: 28px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  display: grid;
+  gap: 14px;
+}
+
+.skeleton-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.skeleton-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.skeleton-card {
+  height: 180px;
+  border-radius: 26px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.65) 0%,
+    rgba(255, 255, 255, 0.96) 50%,
+    rgba(255, 255, 255, 0.65) 100%
+  );
+  background-size: 220% 100%;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  animation: gymiaShimmer 1.35s ease-in-out infinite;
+}
+
+.skeleton-pill,
+.skeleton-line,
+.skeleton-title,
+.skeleton-btn {
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(14, 16, 20, 0.06) 0%,
+    rgba(14, 16, 20, 0.12) 50%,
+    rgba(14, 16, 20, 0.06) 100%
+  );
+  background-size: 220% 100%;
+  animation: gymiaShimmer 1.35s ease-in-out infinite;
+}
+
+.skeleton-pill { height: 28px; }
+.skeleton-pill.w-28 { width: 112px; }
+.skeleton-pill.w-24 { width: 96px; }
+.skeleton-pill.w-16 { width: 64px; }
+.skeleton-line { height: 12px; }
+.skeleton-line.w-32 { width: 130px; }
+.skeleton-line.w-64 { width: min(280px, 85%); }
+.skeleton-title { height: 34px; width: min(320px, 78%); border-radius: 14px; }
+.skeleton-actions { display: flex; gap: 10px; margin-top: 4px; flex-wrap: wrap; }
+.skeleton-btn { height: 42px; width: 160px; }
+.skeleton-btn.secondary { width: 132px; opacity: 0.65; }
+
+@keyframes gymiaShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (max-width: 900px) {
+  .skeleton-nav-group { display: none; }
+  .skeleton-grid-2,
+  .skeleton-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}

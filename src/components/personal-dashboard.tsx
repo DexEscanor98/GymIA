@@ -45,6 +45,7 @@ import {
 import { authClient } from '@/lib/auth-client';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
 import { BarcodeFoodScanner } from './barcode-food-scanner';
+import { AppSkeleton } from './app-skeleton';
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
 import {
   computeFoodForUnit,
@@ -151,6 +152,8 @@ type LinkedGym = {
   }[];
   notifications: { id: string; message: string; createdAt: string }[];
 };
+
+export type PersonalPayload = Payload;
 
 type Payload = {
   user: {
@@ -283,11 +286,13 @@ function playSoftBeep() {
 export function PersonalDashboard({
   user,
   legalCheckoutReady,
+  initialData = null,
 }: {
   user: { name: string; email: string };
   legalCheckoutReady: boolean;
+  initialData?: Payload | null;
 }) {
-  const [data, setData] = useState<Payload | null>(null);
+  const [data, setData] = useState<Payload | null>(initialData);
   const [tab, setTab] = useState<TabKey>('today');
   const [trainSub, setTrainSub] = useState<'routines' | 'sessions'>('routines');
   const [mealFilter, setMealFilter] = useState<'today' | 'yesterday' | 'all'>('today');
@@ -336,7 +341,7 @@ export function PersonalDashboard({
   const foodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Username check state (debounced + race-safe)
-  const [usernameDraft, setUsernameDraft] = useState('');
+  const [usernameDraft, setUsernameDraft] = useState(initialData?.user.username || '');
   const [usernameChecking, setUsernameChecking] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<{
     checked: string;
@@ -392,14 +397,19 @@ export function PersonalDashboard({
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Profile form controlled values for auto-suggest macros
-  const [goalDraft, setGoalDraft] = useState('');
-  const [weightDraft, setWeightDraft] = useState('');
-  const [heightDraft, setHeightDraft] = useState('');
-  const [calDraft, setCalDraft] = useState('2000');
-  const [protDraft, setProtDraft] = useState('120');
-  const [carbsDraft, setCarbsDraft] = useState('220');
-  const [fatDraft, setFatDraft] = useState('65');
-  const [dietPlanDraft, setDietPlanDraft] = useState('');
+  const [goalDraft, setGoalDraft] = useState(initialData?.profile.goal || '');
+  const [weightDraft, setWeightDraft] = useState(
+    initialData?.profile.weightKg != null ? String(initialData.profile.weightKg) : '',
+  );
+  const [heightDraft, setHeightDraft] = useState(
+    initialData?.profile.heightCm != null ? String(initialData.profile.heightCm) : '',
+  );
+  const [calDraft, setCalDraft] = useState(String(initialData?.profile.dailyCalories ?? 2000));
+  const [protDraft, setProtDraft] = useState(String(initialData?.profile.proteinGrams ?? 120));
+  const [carbsDraft, setCarbsDraft] = useState(String(initialData?.profile.carbsGrams ?? 220));
+  const [fatDraft, setFatDraft] = useState(String(initialData?.profile.fatGrams ?? 65));
+  const [dietPlanDraft, setDietPlanDraft] = useState(initialData?.profile.dietPlan || '');
+  const hasInitialDataRef = useRef(Boolean(initialData));
 
   const load = useCallback(async () => {
     const response = await fetch('/api/personal', { cache: 'no-store' });
@@ -418,6 +428,10 @@ export function PersonalDashboard({
   }, []);
 
   useEffect(() => {
+    if (hasInitialDataRef.current) {
+      hasInitialDataRef.current = false;
+      return;
+    }
     void load().catch((e) => setError(e instanceof Error ? e.message : 'Error al cargar.'));
   }, [load]);
 
@@ -1062,11 +1076,14 @@ export function PersonalDashboard({
   };
 
   if (!data) {
-    return (
-      <main className="athlete-page">
-        <div className="personal-loading">{error || 'Preparando tu espacio de entrenamiento…'}</div>
-      </main>
-    );
+    if (error) {
+      return (
+        <main className="athlete-page">
+          <div className="personal-loading">{error}</div>
+        </main>
+      );
+    }
+    return <AppSkeleton variant="personal" />;
   }
 
   const macroBar = (label: string, current: number, target: number, unit: string, tone: string) => {

@@ -1,6 +1,11 @@
 import { AppError, ensure } from '@/lib/domain';
 import { Prisma } from '@/generated/prisma/client';
 import { ZodError } from 'zod';
+export function serializeForClient<T>(data: unknown): T {
+  return JSON.parse(
+    JSON.stringify(data, (_, v) => (typeof v === 'bigint' ? v.toString() : v)),
+  ) as T;
+}
 export function json(data: unknown, status = 200) {
   return new Response(
     JSON.stringify(data, (_, v) => (typeof v === 'bigint' ? v.toString() : v)),
