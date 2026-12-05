@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { allow, ensure } from '@/lib/domain';
+import { sealUrlToken } from '@/lib/url-hash';
 import { audit, transaction } from './common';
 import type { Context } from './context';
 export const MAX_LOGO_INPUT = 5 * 1024 * 1024;
@@ -37,7 +38,7 @@ export async function saveLogo(c: Context, data: Buffer | null) {
         create: { tenantId: c.tenantId, data: new Uint8Array(data) },
         update: { data: new Uint8Array(data) },
       });
-      logoUrl = `/api/logo?tenant=${encodeURIComponent(c.tenantId)}&v=${logo.updatedAt.getTime()}`;
+      logoUrl = `/api/logo?ref=${encodeURIComponent(sealUrlToken('logo', c.tenantId))}&v=${logo.updatedAt.getTime()}`;
     } else {
       await tx.tenantLogo.deleteMany({ where: { tenantId: c.tenantId } });
     }

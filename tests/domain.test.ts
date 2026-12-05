@@ -21,6 +21,8 @@ import {
   parseFlexibleDate,
   parseSpreadsheetFile,
 } from '../src/server/excel-import';
+import { hashRouteSlug, openUrlToken, sealUrlToken } from '../src/lib/url-hash';
+import { searchLocalFoods } from '../src/lib/foods-catalog';
 describe('reglas del gimnasio', () => {
   const now = new Date('2026-09-18T18:00:00Z');
   const active = {
@@ -125,5 +127,26 @@ describe('importación de Excel / CSV de clientes', () => {
     });
     expect(preview.validRows[2].status).toBe('FROZEN');
     expect(preview.validRows[2].endsAt).not.toBeNull();
+  });
+});
+
+describe('hasheo de URLs y búsqueda nutricional estimada', () => {
+  it('sella y abre tokens de URL opacos rechazando manipulación o propósito distinto', () => {
+    const token = sealUrlToken('verify-account', JSON.stringify({ email: 'ana@gymia.test' }));
+    expect(token).not.toContain('ana@gymia.test');
+    expect(openUrlToken('verify-account', token)).toBe(JSON.stringify({ email: 'ana@gymia.test' }));
+    expect(openUrlToken('avatar', token)).toBeNull();
+    expect(openUrlToken('verify-account', `${token}x`)).toBeNull();
+    expect(hashRouteSlug('personal')).toHaveLength(16);
+    expect(hashRouteSlug('personal')).toBe(hashRouteSlug('personal'));
+    expect(hashRouteSlug('personal')).not.toBe(hashRouteSlug('kiosco'));
+  });
+
+  it('encuentra alimentos comunes en español con macros estimados', () => {
+    const items = searchLocalFoods('pechuga pollo');
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0].calories).toBeGreaterThan(100);
+    expect(items[0].proteinGrams).toBeGreaterThan(20);
+    expect(items[0].source).toContain('estimado');
   });
 });

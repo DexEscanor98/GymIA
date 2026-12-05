@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Activity, ArrowRight, Check } from 'lucide-react';
+import { Activity, ArrowRight, Check, Eye, EyeOff } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 
 export function ResetPasswordForm({ token }: { token: string }) {
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -68,25 +70,45 @@ export function ResetPasswordForm({ token }: { token: string }) {
               <form onSubmit={(event) => void submit(event)}>
                 <label>
                   Contraseña nueva
-                  <input
-                    type="password"
-                    name="password"
-                    minLength={12}
-                    required
-                    autoComplete="new-password"
-                    placeholder="Al menos 12 caracteres"
-                  />
+                  <div className="password-field">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      name="password"
+                      minLength={12}
+                      required
+                      autoComplete="new-password"
+                      placeholder="Al menos 12 caracteres"
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </label>
                 <label>
                   Confirma tu contraseña
-                  <input
-                    type="password"
-                    name="confirmPassword"
-                    minLength={12}
-                    required
-                    autoComplete="new-password"
-                    placeholder="Escríbela de nuevo"
-                  />
+                  <div className="password-field">
+                    <input
+                      type={showConfirm ? 'text' : 'password'}
+                      name="confirmPassword"
+                      minLength={12}
+                      required
+                      autoComplete="new-password"
+                      placeholder="Escríbela de nuevo"
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label={showConfirm ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                      onClick={() => setShowConfirm((prev) => !prev)}
+                    >
+                      {showConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </label>
                 {error && (
                   <p className="form-error" role="alert">

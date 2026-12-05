@@ -31,6 +31,7 @@ type KioskOutcome = {
   direction?: 'ENTER' | 'EXIT';
   memberName?: string;
   accessCode?: string | null;
+  avatarUrl?: string | null;
   planName?: string | null;
   endsFormatted?: string;
   daysLeft?: number;
@@ -382,10 +383,20 @@ export function KioskScreen() {
           {result ? (
             <div className={`kiosk-feedback ${tone}`} role="status" aria-live="assertive">
               <div className="kiosk-feedback-icon">
-                {tone === 'ok' && <CheckCircle2 size={54} />}
-                {tone === 'warn' && <AlertTriangle size={54} />}
-                {tone === 'exit' && <LogOut size={50} />}
-                {tone === 'deny' && <XCircle size={54} />}
+                {result.avatarUrl ? (
+                  <img
+                    src={result.avatarUrl}
+                    alt={result.memberName || 'Foto del socio'}
+                    className="kiosk-member-photo"
+                  />
+                ) : (
+                  <>
+                    {tone === 'ok' && <CheckCircle2 size={54} />}
+                    {tone === 'warn' && <AlertTriangle size={54} />}
+                    {tone === 'exit' && <LogOut size={50} />}
+                    {tone === 'deny' && <XCircle size={54} />}
+                  </>
+                )}
               </div>
               <div className="kiosk-feedback-body">
                 <h1>{result.title}</h1>

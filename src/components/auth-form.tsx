@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Activity } from 'lucide-react';
+import { ArrowRight, Activity, Eye, EyeOff } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 
 export function AuthForm({
@@ -13,15 +13,31 @@ export function AuthForm({
 }) {
   const [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
-    [verificationEmail, setVerificationEmail] = useState(''),
+    [verificationUrl, setVerificationUrl] = useState(''),
+    [showPassword, setShowPassword] = useState(false),
     [busy, setBusy] = useState(false);
+
+  async function buildHashedVerifyUrl(email: string, next?: '/setup-gym') {
+    try {
+      const r = await fetch('/api/url/verify-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, ...(next ? { next } : {}) }),
+      });
+      const res = await r.json();
+      if (r.ok && res.url) return String(res.url);
+    } catch {
+      // Fallback to verify page without exposing email
+    }
+    return '/verify-account';
+  }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError('');
     setNotice('');
-    setVerificationEmail('');
+    setVerificationUrl('');
     const data = new FormData(e.currentTarget);
     try {
       const email = String(data.get('email') || '').trim().toLowerCase();
@@ -50,7 +66,9 @@ export function AuthForm({
         : await authClient.signIn.email({ email, password });
 
       if (result.error) {
-        if (!register && result.error.status === 403) setVerificationEmail(email);
+        if (!register && result.error.status === 403) {
+          setVerificationUrl(await buildHashedVerifyUrl(email));
+        }
         setError(
           register
             ? 'No se pudo crear la cuenta. Revisa los datos o intenta iniciar sesión.'
@@ -61,11 +79,8 @@ export function AuthForm({
         return;
       }
       if (register) {
-        window.location.assign(
-          gymOwner
-            ? `/verify-account?email=${encodeURIComponent(email)}&next=/setup-gym`
-            : `/verify-account?email=${encodeURIComponent(email)}`,
-        );
+        const nextUrl = await buildHashedVerifyUrl(email, gymOwner ? '/setup-gym' : undefined);
+        window.location.assign(nextUrl);
         return;
       }
       window.location.assign('/');
@@ -186,25 +201,32 @@ export function AuthForm({
             </label>
             <label>
               Contraseña
-              <input
-                type="password"
-                name="password"
-                required
-                minLength={12}
-                autoComplete={register ? 'new-password' : 'current-password'}
-                placeholder={register ? 'Al menos 12 caracteres' : 'Tu contraseña'}
-              />
+              <div className="password-field">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  name="password"
+                  required
+                  minLength={12}
+                  autoComplete={register ? 'new-password' : 'current-password'}
+                  placeholder={register ? 'Al menos 12 caracteres' : 'Tu contraseña'}
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </label>
             {error && (
               <p className="form-error" role="alert">
                 {error}
               </p>
             )}
-            {verificationEmail && (
-              <Link
-                className="text-button"
-                href={`/verify-account?email=${encodeURIComponent(verificationEmail)}`}
-              >
+            {verificationUrl && (
+              <Link className="text-button" href={verificationUrl}>
                 Ir a verificar mi correo
               </Link>
             )}

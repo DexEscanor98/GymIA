@@ -53,6 +53,7 @@ model User {
   id String @id
   publicId String @unique
   username String? @unique
+  usernameChanges Int @default(0)
   name String
   email String @unique
   emailVerified Boolean @default(false)
@@ -62,6 +63,7 @@ model User {
   phoneNumberVerified Boolean @default(false)
   pendingPhoneNumber String?
   image String?
+  avatar UserAvatar?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   sessions Session[]
@@ -69,6 +71,13 @@ model User {
   accesses Access[]
   pushSubscriptions PushSubscription[]
   athleteProfile AthleteProfile?
+}
+
+model UserAvatar {
+  userId String @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data Bytes
+  updatedAt DateTime @updatedAt
 }
 model Session {
   id String @id
@@ -470,6 +479,16 @@ model AthleteProfile {
   carbsGrams Int @default(220)
   fatGrams Int @default(65)
   waterGoalMl Int @default(2500)
+  waterMlToday Int @default(0)
+  waterLoggedDay String @default("")
+  birthDate DateTime?
+  gender String @default("")
+  bloodType String @default("")
+  allergies String @default("")
+  medicalConditions String @default("")
+  emergencyContactName String @default("")
+  emergencyContactPhone String @default("")
+  experienceLevel String @default("INTERMEDIATE")
   customGymName String @default("")
   customGymRenewalDate DateTime?
   customGymPassCode String @default("")

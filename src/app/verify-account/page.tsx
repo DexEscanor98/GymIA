@@ -1,14 +1,29 @@
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { openUrlToken } from '@/lib/url-hash';
 import { ContactVerificationForm } from '@/components/contact-verification-form';
 
 export default async function VerifyAccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ email?: string; next?: string }>;
+  searchParams: Promise<{ email?: string; next?: string; ref?: string }>;
 }) {
-  const { email = '', next } = await searchParams;
+  const params = await searchParams;
+  let email = params.email || '';
+  let next = params.next;
+  if (params.ref) {
+    const raw = openUrlToken('verify-account', params.ref);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { email?: string; next?: string };
+        if (parsed.email) email = parsed.email;
+        if (parsed.next) next = parsed.next;
+      } catch {
+        // Ignore malformed ref payload
+      }
+    }
+  }
   const safeNext = next === '/setup-gym' || next === '/personal' ? next : '/';
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {

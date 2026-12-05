@@ -36,6 +36,8 @@ async function ownedProfile() {
       phoneNumber: true,
       publicId: true,
       username: true,
+      usernameChanges: true,
+      image: true,
       emailVerified: true,
       phoneNumberVerified: true,
       createdAt: true,
@@ -344,6 +346,9 @@ export async function GET() {
         ? { ...profile, personalPlan: 'FREE' as const }
         : profile;
 
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const waterMlToday = profile.waterLoggedDay === todayStr ? profile.waterMlToday : 0;
+
     return json({
       user: {
         name: user.name,
@@ -351,11 +356,14 @@ export async function GET() {
         phoneNumber: user.phoneNumber,
         publicId: user.publicId,
         username: user.username,
+        usernameChanges: user.usernameChanges,
+        canChangeUsername: !user.username || user.usernameChanges < 1,
+        image: user.image,
         emailVerified: user.emailVerified,
         phoneNumberVerified: user.phoneNumberVerified,
         createdAt: user.createdAt,
       },
-      profile: freshProfile,
+      profile: { ...freshProfile, waterMlToday },
       notes,
       routines,
       workouts,
@@ -419,6 +427,15 @@ export async function POST(request: Request) {
         isValidUsername(normalized),
         'El @usuario debe tener entre 3 y 24 caracteres (letras, números, punto, guion o _).',
       );
+      if (user.username && user.username.toLowerCase() === normalized) {
+        return json({ username: user.username, message: `Tu usuario sigue siendo @${user.username}.` });
+      }
+      if (user.username && user.usernameChanges >= 1) {
+        throw new AppError(
+          'Ya utilizaste tu único cambio permitido de @usuario. Tu nombre de usuario es definitivo.',
+          403,
+        );
+      }
       const existing = await db.user.findFirst({
         where: { username: { equals: normalized, mode: 'insensitive' } },
         select: { id: true },
@@ -428,13 +445,22 @@ export async function POST(request: Request) {
         `El usuario @${normalized} ya está registrado por otra persona. Prueba otro.`,
         409,
       );
+      const isModification = Boolean(user.username);
       try {
         const updated = await db.user.update({
           where: { id: user.id },
-          data: { username: normalized },
-          select: { username: true },
+          data: {
+            username: normalized,
+            ...(isModification ? { usernameChanges: { increment: 1 } } : {}),
+          },
+          select: { username: true, usernameChanges: true },
         });
-        return json({ ...updated, message: `Listo: tu usuario único es @${normalized}.` });
+        return json({
+          ...updated,
+          message: isModification
+            ? `Usuario actualizado a @${normalized}. Ya utilizaste tu cambio único.`
+            : `Listo: tu usuario único es @${normalized}. Podrás modificarlo una sola vez si lo necesitas.`,
+        });
       } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
           throw new AppError(
@@ -444,6 +470,74 @@ export async function POST(request: Request) {
         }
         throw err;
       }
+    }
+
+    if (body.action === 'account.update') {
+      const d = z
+        .object({
+          name: z.string().trim().min(2).max(100),
+          phoneNumber: z.string().trim().max(25).optional().default(''),
+          birthDate: z
+            .preprocess(
+              (v) => (v === '' || v == null ? null : new Date(String(v))),
+              z.date().nullable(),
+            )
+            .optional(),
+          gender: z.string().trim().max(40).optional().default(''),
+          bloodType: z.string().trim().max(10).optional().default(''),
+          allergies: z.string().trim().max(500).optional().default(''),
+          medicalConditions: z.string().trim().max(800).optional().default(''),
+          emergencyContactName: z.string().trim().max(100).optional().default(''),
+          emergencyContactPhone: z.string().trim().max(25).optional().default(''),
+          experienceLevel: z.enum(['BEGINNER', 'INTERMEDIATE', 'ADVANCED']).optional(),
+        })
+        .parse(body);
+
+      const cleanPhone = d.phoneNumber ? d.phoneNumber.replace(/[\s()-]/g, '') : null;
+      if (cleanPhone && !/^\+?[0-9]{7,15}$/.test(cleanPhone)) {
+        throw new AppError('Escribe un teléfono válido (ej. +52 55 1234 5678).');
+      }
+
+      await db.user.update({
+        where: { id: user.id },
+        data: {
+          name: d.name,
+          phoneNumber: cleanPhone,
+        },
+      });
+
+      const updatedProfile = await db.athleteProfile.update({
+        where: { id: profile.id },
+        data: {
+          ...(d.birthDate !== undefined ? { birthDate: d.birthDate } : {}),
+          gender: d.gender,
+          bloodType: d.bloodType,
+          allergies: d.allergies,
+          medicalConditions: d.medicalConditions,
+          emergencyContactName: d.emergencyContactName,
+          emergencyContactPhone: d.emergencyContactPhone,
+          ...(d.experienceLevel ? { experienceLevel: d.experienceLevel } : {}),
+        },
+      });
+      return json({ profile: updatedProfile, message: 'Datos personales y ficha médica guardados.' });
+    }
+
+    if (body.action === 'water.add') {
+      const d = z
+        .object({
+          deltaMl: z.coerce.number().int().min(-2000).max(2000).optional().default(250),
+          reset: z.boolean().optional().default(false),
+        })
+        .parse(body);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const currentMl = profile.waterLoggedDay === todayStr ? profile.waterMlToday : 0;
+      const nextMl = d.reset ? 0 : Math.max(0, Math.min(12000, currentMl + d.deltaMl));
+      const updated = await db.athleteProfile.update({
+        where: { id: profile.id },
+        data: { waterMlToday: nextMl, waterLoggedDay: todayStr },
+        select: { waterMlToday: true, waterGoalMl: true },
+      });
+      return json(updated);
     }
 
     if (body.action === 'profile.update') {

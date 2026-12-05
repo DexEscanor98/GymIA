@@ -397,6 +397,13 @@ export async function members(c: Context, action: string, input: unknown) {
       }
       const now = new Date();
       const firstName = member.name.split(' ')[0] || member.name;
+      const linkedUser = member.userId
+        ? await tx.user.findUnique({
+            where: { id: member.userId },
+            select: { image: true, username: true },
+          })
+        : null;
+      const avatarUrl = linkedUser?.image ?? null;
       const openVisit = await tx.visit.findFirst({
         where: { tenantId: c.tenantId, memberId: member.id, exitedAt: null },
       });
@@ -437,6 +444,7 @@ export async function members(c: Context, action: string, input: unknown) {
           direction: 'EXIT',
           memberName: member.name,
           accessCode: member.accessCode,
+          avatarUrl,
           durationMinutes,
           title: `¡Hasta pronto, ${firstName}!`,
           message: `Salida registrada (${durationMinutes} min entrenando).`,
@@ -484,6 +492,7 @@ export async function members(c: Context, action: string, input: unknown) {
           direction: 'ENTER',
           memberName: member.name,
           accessCode: member.accessCode,
+          avatarUrl,
           planName: activeMembership.planName,
           endsAt: activeMembership.endsAt.toISOString(),
           endsFormatted,
@@ -528,6 +537,7 @@ export async function members(c: Context, action: string, input: unknown) {
         direction: 'ENTER',
         memberName: member.name,
         accessCode: member.accessCode,
+        avatarUrl,
         planName: latest?.planName ?? null,
         endsAt: latest?.endsAt.toISOString() ?? null,
         membershipStatus,

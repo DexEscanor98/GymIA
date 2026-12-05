@@ -7,13 +7,16 @@ import {
   AtSign,
   Building2,
   CalendarDays,
+  Camera,
   Check,
   CheckCircle2,
   Clock3,
   Copy,
+  Droplets,
   Dumbbell,
   Edit3,
   Flame,
+  HeartPulse,
   Home,
   Leaf,
   Lock,
@@ -21,6 +24,7 @@ import {
   Mail,
   MapPin,
   MessageCircle,
+  Minus,
   NotebookPen,
   Phone,
   Play,
@@ -28,6 +32,7 @@ import {
   QrCode,
   Repeat,
   Scale,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -39,6 +44,40 @@ import {
 import { authClient } from '@/lib/auth-client';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
+import type { FoodNutritionItem } from '@/lib/foods-catalog';
+
+const ROUTINE_TEMPLATES: { title: string; details: string; exercises: RoutineExercise[] }[] = [
+  {
+    title: 'Full Body · 3 días',
+    details: 'Calentamiento 5 min de movilidad antes de empezar.',
+    exercises: [
+      { name: 'Sentadilla goblet / barra', sets: 3, reps: '8-10', weightKg: null, restSeconds: 120 },
+      { name: 'Press banca o flexiones', sets: 3, reps: '8-12', weightKg: null, restSeconds: 90 },
+      { name: 'Remo con mancuerna o polea', sets: 3, reps: '10-12', weightKg: null, restSeconds: 90 },
+      { name: 'Plancha abdominal', sets: 3, reps: '45s', weightKg: null, restSeconds: 60 },
+    ],
+  },
+  {
+    title: 'Torso · Empuje',
+    details: 'Enfoque pecho, hombro y tríceps con técnica controlada.',
+    exercises: [
+      { name: 'Press inclinado mancuernas', sets: 4, reps: '8-10', weightKg: null, restSeconds: 90 },
+      { name: 'Press militar hombro', sets: 3, reps: '8-10', weightKg: null, restSeconds: 90 },
+      { name: 'Elevaciones laterales', sets: 3, reps: '12-15', weightKg: null, restSeconds: 60 },
+      { name: 'Extensión tríceps polea', sets: 3, reps: '12-15', weightKg: null, restSeconds: 60 },
+    ],
+  },
+  {
+    title: 'Pierna y Glúteo',
+    details: 'Descansa 2 min en ejercicios compuestos.',
+    exercises: [
+      { name: 'Hip thrust / puente glúteo', sets: 4, reps: '10-12', weightKg: null, restSeconds: 120 },
+      { name: 'Peso muerto rumano', sets: 3, reps: '8-10', weightKg: null, restSeconds: 120 },
+      { name: 'Prensa de piernas', sets: 3, reps: '12', weightKg: null, restSeconds: 90 },
+      { name: 'Zancadas caminando', sets: 3, reps: '10 c/u', weightKg: null, restSeconds: 90 },
+    ],
+  },
+];
 
 type RoutineExercise = {
   name: string;
@@ -91,6 +130,9 @@ type Payload = {
     phoneNumber: string | null;
     publicId: string;
     username: string | null;
+    usernameChanges: number;
+    canChangeUsername: boolean;
+    image: string | null;
     emailVerified: boolean;
     phoneNumberVerified: boolean;
     createdAt: string;
@@ -107,6 +149,15 @@ type Payload = {
     carbsGrams: number;
     fatGrams: number;
     waterGoalMl: number;
+    waterMlToday: number;
+    birthDate: string | null;
+    gender: string;
+    bloodType: string;
+    allergies: string;
+    medicalConditions: string;
+    emergencyContactName: string;
+    emergencyContactPhone: string;
+    experienceLevel: string;
     customGymName: string;
     customGymRenewalDate: string | null;
     customGymPassCode: string;
@@ -217,10 +268,20 @@ export function PersonalDashboard({
     url: string;
   } | null>(null);
 
-  // Profile Sheet + auto QR state
+  // Profile Sheet + auto QR + avatar upload state
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
+  const [profileSheetTab, setProfileSheetTab] = useState<'identity' | 'health'>('identity');
   const [profileQrUrl, setProfileQrUrl] = useState('');
   const [profileGymIndex, setProfileGymIndex] = useState(0);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  // Auto-macro Food Finder state (MyFitnessPal / Yazio style)
+  const [foodQuery, setFoodQuery] = useState('');
+  const [foodResults, setFoodResults] = useState<FoodNutritionItem[]>([]);
+  const [foodSearching, setFoodSearching] = useState(false);
+  const [selectedFood, setSelectedFood] = useState<FoodNutritionItem | null>(null);
+  const [servings, setServings] = useState(1);
+  const foodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Username check state (debounced + race-safe)
   const [usernameDraft, setUsernameDraft] = useState('');
@@ -389,6 +450,75 @@ export function PersonalDashboard({
       color: { dark: '#172b28', light: '#ffffff' },
     });
     setQrModal({ title, subtitle, codeLabel, url });
+  };
+
+  const uploadAvatar = async (file: File) => {
+    setAvatarBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await fetch('/api/avatar', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'image/jpeg' },
+        body: file,
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'No se pudo subir la foto.');
+      setNotice('Foto de perfil actualizada.');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al subir la foto.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/avatar', { method: 'DELETE' });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'No se pudo quitar la foto.');
+      setNotice('Foto de perfil eliminada.');
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al quitar la foto.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const applyFoodWithServings = (item: FoodNutritionItem, nextServings: number) => {
+    const mult = Math.max(0.25, Math.min(20, Math.round(nextServings * 4) / 4));
+    setSelectedFood(item);
+    setServings(mult);
+    setMealFoods(`${mult === 1 ? '' : `${mult}× `}${item.name} (${item.servingLabel})`);
+    setMealCalories(String(Math.round(item.calories * mult)));
+    setMealProtein(String(Math.round(item.proteinGrams * mult)));
+    setMealCarbs(String(Math.round(item.carbsGrams * mult)));
+    setMealFat(String(Math.round(item.fatGrams * mult)));
+  };
+
+  const searchFood = (q: string) => {
+    setFoodQuery(q);
+    if (foodTimerRef.current) clearTimeout(foodTimerRef.current);
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      setFoodResults([]);
+      setFoodSearching(false);
+      return;
+    }
+    setFoodSearching(true);
+    foodTimerRef.current = setTimeout(() => {
+      void fetch(`/api/personal/foods?q=${encodeURIComponent(trimmed)}`, { cache: 'no-store' })
+        .then(async (r) => {
+          const res = await r.json();
+          if (r.ok && Array.isArray(res.items)) setFoodResults(res.items);
+        })
+        .catch(() => {})
+        .finally(() => setFoodSearching(false));
+    }, 260);
   };
 
   const copyText = (text: string, key: string) => {
@@ -865,12 +995,16 @@ export function PersonalDashboard({
             }}
           >
             <span className="athlete-avatar-dot">
-              {data.user.name
-                .split(' ')
-                .slice(0, 2)
-                .map((n) => n[0])
-                .join('')
-                .toUpperCase()}
+              {data.user.image ? (
+                <img src={data.user.image} alt={data.user.name} />
+              ) : (
+                data.user.name
+                  .split(' ')
+                  .slice(0, 2)
+                  .map((n) => n[0])
+                  .join('')
+                  .toUpperCase()
+              )}
             </span>
             <span className="athlete-profile-trigger-copy">
               <strong>Mi Perfil</strong>
@@ -1389,6 +1523,27 @@ export function PersonalDashboard({
                       </button>
                     </div>
                     <form className="personal-form" onSubmit={(e) => void saveRoutine(e)}>
+                      {!editingRoutineId && (
+                        <div className="athlete-template-strip">
+                          <small className="personal-muted">Plantillas rápidas (1 toque):</small>
+                          <div className="athlete-chip-row">
+                            {ROUTINE_TEMPLATES.map((tpl) => (
+                              <button
+                                key={tpl.title}
+                                type="button"
+                                className="athlete-chip"
+                                onClick={() => {
+                                  setRoutineTitle(tpl.title);
+                                  setRoutineDetails(tpl.details);
+                                  setRoutineExercises(tpl.exercises.map((item) => ({ ...item })));
+                                }}
+                              >
+                                {tpl.title}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       <label className="personal-field">
                         Nombre de rutina
                         <input
@@ -1401,10 +1556,10 @@ export function PersonalDashboard({
                       </label>
 
                       <div className="athlete-builder-head">
-                        <strong>Ejercicios estructurados</strong>
+                        <strong>Ejercicios ({routineExercises.length})</strong>
                         <button
                           type="button"
-                          className="text-button"
+                          className="button secondary small"
                           onClick={() =>
                             setRoutineExercises((prev) => [
                               ...prev,
@@ -1416,79 +1571,115 @@ export function PersonalDashboard({
                         </button>
                       </div>
 
-                      {routineExercises.map((ex, i) => (
-                        <div key={i} className="athlete-ex-row">
-                          <input
-                            placeholder="Ejercicio (ej. Press banca)"
-                            value={ex.name}
-                            onChange={(e) =>
-                              setRoutineExercises((prev) =>
-                                prev.map((item, idx) =>
-                                  idx === i ? { ...item, name: e.target.value } : item,
-                                ),
-                              )
-                            }
-                          />
-                          <input
-                            type="number"
-                            min={1}
-                            max={20}
-                            placeholder="Series"
-                            aria-label="Series"
-                            value={ex.sets}
-                            onChange={(e) =>
-                              setRoutineExercises((prev) =>
-                                prev.map((item, idx) =>
-                                  idx === i ? { ...item, sets: Number(e.target.value) } : item,
-                                ),
-                              )
-                            }
-                          />
-                          <input
-                            placeholder="Reps (ej. 8-10)"
-                            aria-label="Repeticiones"
-                            value={ex.reps}
-                            onChange={(e) =>
-                              setRoutineExercises((prev) =>
-                                prev.map((item, idx) =>
-                                  idx === i ? { ...item, reps: e.target.value } : item,
-                                ),
-                              )
-                            }
-                          />
-                          <input
-                            type="number"
-                            step="0.5"
-                            min={0}
-                            placeholder="Peso kg"
-                            aria-label="Peso kg"
-                            value={ex.weightKg ?? ''}
-                            onChange={(e) =>
-                              setRoutineExercises((prev) =>
-                                prev.map((item, idx) =>
-                                  idx === i
-                                    ? {
-                                        ...item,
-                                        weightKg:
-                                          e.target.value === '' ? null : Number(e.target.value),
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label="Quitar ejercicio"
-                            onClick={() =>
-                              setRoutineExercises((prev) => prev.filter((_, idx) => idx !== i))
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      ))}
+                      <div className="athlete-ex-stack">
+                        {routineExercises.map((ex, i) => (
+                          <div key={i} className="athlete-ex-card">
+                            <div className="athlete-ex-card-top">
+                              <span className="athlete-ex-num">#{i + 1}</span>
+                              <input
+                                placeholder="Nombre del ejercicio (ej. Press banca)"
+                                value={ex.name}
+                                onChange={(e) =>
+                                  setRoutineExercises((prev) =>
+                                    prev.map((item, idx) =>
+                                      idx === i ? { ...item, name: e.target.value } : item,
+                                    ),
+                                  )
+                                }
+                              />
+                              <button
+                                type="button"
+                                className="icon-button"
+                                aria-label="Quitar ejercicio"
+                                onClick={() =>
+                                  setRoutineExercises((prev) => prev.filter((_, idx) => idx !== i))
+                                }
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </div>
+                            <div className="athlete-ex-metrics">
+                              <label className="athlete-mini-field">
+                                <span>Series</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={20}
+                                  inputMode="numeric"
+                                  value={ex.sets}
+                                  onChange={(e) =>
+                                    setRoutineExercises((prev) =>
+                                      prev.map((item, idx) =>
+                                        idx === i ? { ...item, sets: Number(e.target.value) } : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="athlete-mini-field">
+                                <span>Reps</span>
+                                <input
+                                  placeholder="8-12"
+                                  value={ex.reps}
+                                  onChange={(e) =>
+                                    setRoutineExercises((prev) =>
+                                      prev.map((item, idx) =>
+                                        idx === i ? { ...item, reps: e.target.value } : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="athlete-mini-field">
+                                <span>Peso (kg)</span>
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  min={0}
+                                  inputMode="decimal"
+                                  placeholder="Opcional"
+                                  value={ex.weightKg ?? ''}
+                                  onChange={(e) =>
+                                    setRoutineExercises((prev) =>
+                                      prev.map((item, idx) =>
+                                        idx === i
+                                          ? {
+                                              ...item,
+                                              weightKg:
+                                                e.target.value === ''
+                                                  ? null
+                                                  : Number(e.target.value),
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <label className="athlete-mini-field">
+                                <span>Descanso (s)</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={600}
+                                  step={15}
+                                  inputMode="numeric"
+                                  value={ex.restSeconds ?? 90}
+                                  onChange={(e) =>
+                                    setRoutineExercises((prev) =>
+                                      prev.map((item, idx) =>
+                                        idx === i
+                                          ? { ...item, restSeconds: Number(e.target.value) }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
 
                       <label className="personal-field">
                         Ejercicios y notas adicionales
@@ -1779,6 +1970,51 @@ export function PersonalDashboard({
                 {macroBar('Carbohidratos', totals.carbs, data.profile.carbsGrams, 'g', 'carb')}
                 {macroBar('Grasas', totals.fat, data.profile.fatGrams, 'g', 'fat')}
               </div>
+
+              {/* Daily Hydration Tracker */}
+              <div className="athlete-water-bar">
+                <div className="athlete-water-info">
+                  <Droplets size={18} />
+                  <div>
+                    <strong>
+                      Agua hoy: {data.profile.waterMlToday} / {data.profile.waterGoalMl} ml
+                    </strong>
+                    <div className="athlete-progress water">
+                      <div
+                        style={{
+                          width: `${Math.min(100, Math.round((data.profile.waterMlToday / Math.max(1, data.profile.waterGoalMl)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy || data.profile.waterMlToday <= 0}
+                    onClick={() => void sendAction({ action: 'water.add', deltaMl: -250 })}
+                  >
+                    -250 ml
+                  </button>
+                  <button
+                    type="button"
+                    className="button secondary small"
+                    disabled={busy}
+                    onClick={() => void sendAction({ action: 'water.add', deltaMl: 250 })}
+                  >
+                    +1 vaso (250 ml)
+                  </button>
+                  <button
+                    type="button"
+                    className="button primary small"
+                    disabled={busy}
+                    onClick={() => void sendAction({ action: 'water.add', deltaMl: 500 })}
+                  >
+                    +500 ml
+                  </button>
+                </div>
+              </div>
             </article>
 
             <div className="personal-grid">
@@ -1786,7 +2022,7 @@ export function PersonalDashboard({
                 <div className="personal-card-title">
                   <div>
                     <span className="eyebrow">
-                      {editingMealId ? 'EDITAR COMIDA' : 'AGREGAR COMIDA'}
+                      {editingMealId ? 'EDITAR COMIDA' : 'AUTOCOMPLETADO INTELIGENTE'}
                     </span>
                     <h2>{editingMealId ? 'Corregir registro' : 'Registrar comida'}</h2>
                   </div>
@@ -1804,7 +2040,131 @@ export function PersonalDashboard({
                     </button>
                   ))}
                 </div>
-                <form className="personal-form" onSubmit={(e) => void saveMeal(e)}>
+
+                {/* Auto-macro Food Search (Catálogo Gymia + Open Food Facts) */}
+                <div className="food-finder">
+                  <label className="personal-field">
+                    Buscar alimento para llenar macros automáticamente
+                    <div className="food-search-box">
+                      <Search size={16} />
+                      <input
+                        value={foodQuery}
+                        onChange={(e) => searchFood(e.target.value)}
+                        placeholder="Ej. pechuga de pollo, huevo, avena, tacos, Oikos…"
+                      />
+                      {foodQuery && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Limpiar búsqueda"
+                          onClick={() => {
+                            setFoodQuery('');
+                            setFoodResults([]);
+                          }}
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </div>
+                  </label>
+                  {foodSearching && (
+                    <small className="personal-muted">Buscando valores nutricionales…</small>
+                  )}
+                  {foodResults.length > 0 && (
+                    <div className="food-results-list" role="listbox">
+                      {foodResults.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="food-result-item"
+                          onClick={() => {
+                            applyFoodWithServings(item, 1);
+                            setFoodResults([]);
+                            setFoodQuery('');
+                          }}
+                        >
+                          <div>
+                            <strong>{item.name}</strong>
+                            <small>
+                              {item.servingLabel} · {item.source}
+                            </small>
+                          </div>
+                          <span className="food-result-kcal">
+                            <strong>{item.calories} kcal</strong>
+                            <small>
+                              P {item.proteinGrams}g · C {item.carbsGrams}g · G {item.fatGrams}g
+                            </small>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {selectedFood && (
+                    <div className="food-portion-card">
+                      <div className="athlete-row-between">
+                        <div>
+                          <strong>{selectedFood.name}</strong>
+                          <small className="personal-muted" style={{ display: 'block' }}>
+                            Porción base: {selectedFood.servingLabel} · {selectedFood.source}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label="Quitar alimento seleccionado"
+                          onClick={() => setSelectedFood(null)}
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                      <div className="food-portion-controls">
+                        <span>Porciones:</span>
+                        <div className="food-portion-stepper">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Menos porción"
+                            onClick={() => applyFoodWithServings(selectedFood, servings - 0.5)}
+                          >
+                            <Minus size={14} />
+                          </button>
+                          <strong>{servings}</strong>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Más porción"
+                            onClick={() => applyFoodWithServings(selectedFood, servings + 0.5)}
+                          >
+                            <Plus size={14} />
+                          </button>
+                        </div>
+                        <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
+                          {[0.5, 1, 1.5, 2, 3].map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              className={`athlete-chip ${servings === p ? 'active' : ''}`}
+                              onClick={() => applyFoodWithServings(selectedFood, p)}
+                            >
+                              {p}×
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <span className="food-estimate-badge">
+                        Estimado nutricional aproximado — puedes editar cualquier valor abajo.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <form
+                  className="personal-form"
+                  onSubmit={(e) => {
+                    void saveMeal(e).then(() => setSelectedFood(null));
+                  }}
+                >
                   <label className="personal-field">
                     Comida
                     <input
@@ -2047,42 +2407,68 @@ export function PersonalDashboard({
                   className="personal-form"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void sendAction({ action: 'username.set', username: usernameDraft });
+                    void sendAction({ action: 'username.set', username: usernameDraft }).then(
+                      (ok) => ok && setUsernameStatus(null),
+                    );
                   }}
                 >
                   <label className="personal-field">
-                    Tu @usuario único
+                    Tu @usuario único {data.user.canChangeUsername ? '' : '(definitivo)'}
                     <div className="athlete-username-input">
                       <span>@</span>
                       <input
                         value={usernameDraft}
-                        onChange={(e) => void checkUsername(e.target.value)}
+                        onChange={(e) => checkUsername(e.target.value)}
                         placeholder="ej. carlos_fit"
                         minLength={3}
                         maxLength={24}
                         autoCapitalize="none"
                         autoCorrect="off"
+                        disabled={!data.user.canChangeUsername}
                       />
                     </div>
                   </label>
-                  {usernameStatus && (
-                    <small
-                      className={usernameStatus.available ? 'athlete-text-ok' : 'athlete-text-err'}
-                    >
-                      {usernameStatus.available ? '✓ ' : '✕ '}
-                      {usernameStatus.reason}
+                  {!data.user.canChangeUsername ? (
+                    <small className="personal-muted">
+                      <Lock size={12} /> Ya utilizaste tu único cambio de @usuario.
                     </small>
+                  ) : (
+                    <>
+                      <small className="personal-muted">
+                        {data.user.username
+                          ? 'Te queda 1 único cambio disponible. Después quedará fijo.'
+                          : 'Podrás cambiarlo una sola vez después de crearlo.'}
+                      </small>
+                      {usernameStatus && (
+                        <small
+                          className={
+                            usernameStatus.available ? 'athlete-text-ok' : 'athlete-text-err'
+                          }
+                        >
+                          {usernameStatus.available ? '✓ ' : '✕ '}
+                          {usernameStatus.reason}
+                        </small>
+                      )}
+                      <button
+                        className="button primary small"
+                        disabled={
+                          busy ||
+                          usernameChecking ||
+                          !usernameDraft.trim() ||
+                          (usernameStatus !== null && !usernameStatus.available) ||
+                          usernameStatus?.isCurrent === true
+                        }
+                      >
+                        {data.user.username ? 'Usar mi cambio único' : 'Guardar @usuario'}
+                      </button>
+                    </>
                   )}
-                  <button
-                    className="button primary small"
-                    disabled={busy || (usernameStatus !== null && !usernameStatus.available)}
-                  >
-                    Guardar @usuario
-                  </button>
                 </form>
 
                 <div className="personal-id athlete-id-box">
-                  <span>Tu ID permanente Gymia</span>
+                  <span>
+                    <Lock size={12} /> Tu ID permanente Gymia (no se modifica)
+                  </span>
                   <strong>{data.profile.publicId}</strong>
                   <button
                     type="button"
@@ -2850,13 +3236,33 @@ export function PersonalDashboard({
             </button>
 
             <div className="profile-sheet-head">
-              <div className="profile-sheet-avatar">
-                {data.user.name
-                  .split(' ')
-                  .slice(0, 2)
-                  .map((n) => n[0])
-                  .join('')
-                  .toUpperCase()}
+              <div className="profile-avatar-uploader">
+                <div className="profile-sheet-avatar">
+                  {data.user.image ? (
+                    <img src={data.user.image} alt={data.user.name} />
+                  ) : (
+                    data.user.name
+                      .split(' ')
+                      .slice(0, 2)
+                      .map((n) => n[0])
+                      .join('')
+                      .toUpperCase()
+                  )}
+                </div>
+                <label className="profile-avatar-cam" title="Subir o cambiar foto de perfil">
+                  <Camera size={14} />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    disabled={avatarBusy}
+                    onChange={(e) => {
+                      const picked = e.target.files?.[0];
+                      if (picked) void uploadAvatar(picked);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
               </div>
               <div className="profile-sheet-title">
                 <span className="eyebrow">MI PERFIL Y CREDENCIAL</span>
@@ -2868,204 +3274,389 @@ export function PersonalDashboard({
                   <span className="badge neutral">
                     {data.profile.personalPlan === 'COACH' ? 'Gymia Plus' : 'Plan Gratis'}
                   </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="profile-sheet-grid">
-              {/* Left: Instant QR Pass */}
-              <div className="profile-sheet-qr">
-                {data.linkedGyms.length > 1 && (
-                  <select
-                    className="ios-pill-select"
-                    aria-label="Seleccionar gimnasio"
-                    value={profileGymIndex}
-                    onChange={(e) => setProfileGymIndex(Number(e.target.value))}
-                  >
-                    {data.linkedGyms.map((g, idx) => (
-                      <option key={g.tenantId} value={idx}>
-                        {g.tenantName}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <span className="eyebrow">
-                  {data.linkedGyms[profileGymIndex]
-                    ? data.linkedGyms[profileGymIndex].tenantName
-                    : data.profile.customGymPassCode
-                      ? data.profile.customGymName || 'CREDENCIAL GUARDADA'
-                      : 'TU QR PERSONAL GYMIA'}
-                </span>
-                {profileQrUrl ? (
-                  <img
-                    src={profileQrUrl}
-                    width={210}
-                    height={210}
-                    alt={`QR de ${data.user.name}`}
-                    className="profile-sheet-qr-img"
-                  />
-                ) : (
-                  <div className="profile-sheet-qr-placeholder">Generando QR…</div>
-                )}
-                {data.linkedGyms[profileGymIndex]?.accessCode && (
-                  <div className="profile-sheet-kiosk-code">
-                    <small>Código corto para teclado</small>
-                    <strong>{data.linkedGyms[profileGymIndex].accessCode}</strong>
-                  </div>
-                )}
-                <small className="personal-muted">
-                  Muestra este QR o ingresa tu <strong>@usuario</strong> en el teclado del gimnasio.
-                </small>
-                {profileQrUrl && (
-                  <a
-                    className="button secondary small wide"
-                    href={profileQrUrl}
-                    download={`qr-${data.user.username || data.profile.publicId}.png`}
-                  >
-                    <QrCode size={15} /> Guardar QR
-                  </a>
-                )}
-              </div>
-
-              {/* Right: Editable unique @usuario + Immutable ID + User Data */}
-              <div className="profile-sheet-details">
-                {/* Editable unique @username */}
-                <form
-                  className="profile-sheet-block"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void sendAction({ action: 'username.set', username: usernameDraft }).then(
-                      (ok) => {
-                        if (ok) setUsernameStatus(null);
-                      },
-                    );
-                  }}
-                >
-                  <div className="athlete-row-between">
-                    <strong>Tu @usuario único</strong>
-                    <small className="personal-muted">Modificable · Irrepetible</small>
-                  </div>
-                  <p className="personal-muted">
-                    Úsalo al llegar al gimnasio para registrar tu entrada más rápido. Verificamos
-                    que nadie más tenga el mismo.
-                  </p>
-                  <div className="athlete-username-input">
-                    <span>@</span>
-                    <input
-                      value={usernameDraft}
-                      onChange={(e) => checkUsername(e.target.value)}
-                      placeholder="ej. carlos_fit"
-                      minLength={3}
-                      maxLength={24}
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      required
-                    />
-                  </div>
-                  {usernameChecking && (
-                    <small className="personal-muted">Verificando disponibilidad…</small>
-                  )}
-                  {!usernameChecking && usernameStatus && (
-                    <small
-                      className={
-                        usernameStatus.available ? 'athlete-text-ok' : 'athlete-text-err'
-                      }
-                    >
-                      {usernameStatus.available ? '✓ ' : '✕ '}
-                      {usernameStatus.reason}
-                    </small>
-                  )}
-                  <button
-                    className="button primary small"
-                    disabled={
-                      busy ||
-                      usernameChecking ||
-                      !usernameDraft.trim() ||
-                      (usernameStatus !== null && !usernameStatus.available) ||
-                      (usernameStatus?.isCurrent === true)
-                    }
-                  >
-                    <AtSign size={15} />{' '}
-                    {data.user.username ? 'Cambiar @usuario' : 'Guardar @usuario'}
-                  </button>
-                </form>
-
-                {/* Immutable permanent ID */}
-                <div className="profile-sheet-block profile-sheet-id-lock">
-                  <div className="athlete-row-between">
-                    <span className="profile-lock-label">
-                      <Lock size={14} /> ID permanente Gymia
-                    </span>
-                    <small className="personal-muted">No se modifica</small>
-                  </div>
-                  <div className="athlete-row-between">
-                    <code className="profile-permanent-code">{data.profile.publicId}</code>
+                  {data.user.image && (
                     <button
                       type="button"
-                      className="button secondary small"
-                      onClick={() => copyText(data.profile.publicId, 'sheetPublicId')}
+                      className="text-button"
+                      disabled={avatarBusy}
+                      onClick={() => void removeAvatar()}
+                      style={{ fontSize: 12, padding: 0 }}
                     >
-                      {copiedKey === 'sheetPublicId' ? <Check size={14} /> : <Copy size={14} />}{' '}
-                      {copiedKey === 'sheetPublicId' ? 'Copiado' : 'Copiar'}
+                      Quitar foto
                     </button>
-                  </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="athlete-subtabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSheetTab === 'identity'}
+                className={profileSheetTab === 'identity' ? 'active' : ''}
+                onClick={() => setProfileSheetTab('identity')}
+              >
+                <QrCode size={14} /> Credencial, QR y @usuario
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={profileSheetTab === 'health'}
+                className={profileSheetTab === 'health' ? 'active' : ''}
+                onClick={() => setProfileSheetTab('health')}
+              >
+                <HeartPulse size={14} /> Mis datos, alergias y salud
+              </button>
+            </div>
+
+            {profileSheetTab === 'identity' ? (
+              <div className="profile-sheet-grid">
+                {/* Left: Instant QR Pass */}
+                <div className="profile-sheet-qr">
+                  {data.linkedGyms.length > 1 && (
+                    <select
+                      className="ios-pill-select"
+                      aria-label="Seleccionar gimnasio"
+                      value={profileGymIndex}
+                      onChange={(e) => setProfileGymIndex(Number(e.target.value))}
+                    >
+                      {data.linkedGyms.map((g, idx) => (
+                        <option key={g.tenantId} value={idx}>
+                          {g.tenantName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <span className="eyebrow">
+                    {data.linkedGyms[profileGymIndex]
+                      ? data.linkedGyms[profileGymIndex].tenantName
+                      : data.profile.customGymPassCode
+                        ? data.profile.customGymName || 'CREDENCIAL GUARDADA'
+                        : 'TU QR PERSONAL GYMIA'}
+                  </span>
+                  {profileQrUrl ? (
+                    <img
+                      src={profileQrUrl}
+                      width={210}
+                      height={210}
+                      alt={`QR de ${data.user.name}`}
+                      className="profile-sheet-qr-img"
+                    />
+                  ) : (
+                    <div className="profile-sheet-qr-placeholder">Generando QR…</div>
+                  )}
+                  {data.linkedGyms[profileGymIndex]?.accessCode && (
+                    <div className="profile-sheet-kiosk-code">
+                      <small>Código corto para teclado</small>
+                      <strong>{data.linkedGyms[profileGymIndex].accessCode}</strong>
+                    </div>
+                  )}
+                  <small className="personal-muted">
+                    Muestra este QR o ingresa tu <strong>@usuario</strong> en el teclado del
+                    gimnasio. Tu foto ayuda a confirmar tu identidad.
+                  </small>
+                  {profileQrUrl && (
+                    <a
+                      className="button secondary small wide"
+                      href={profileQrUrl}
+                      download={`qr-${data.user.username || data.profile.publicId}.png`}
+                    >
+                      <QrCode size={15} /> Guardar QR
+                    </a>
+                  )}
                 </div>
 
-                {/* User Account Data */}
-                <div className="profile-sheet-block">
-                  <strong>Tus datos</strong>
-                  <div className="profile-data-list">
-                    <div>
-                      <span>
-                        <Mail size={14} /> Correo
-                      </span>
-                      <strong>
-                        {data.user.email}{' '}
-                        <em className={data.user.emailVerified ? 'verified' : 'pending'}>
-                          {data.user.emailVerified ? 'Verificado' : 'Pendiente'}
-                        </em>
-                      </strong>
+                {/* Right: 1-time editable unique @usuario + Immutable ID + Quick summary */}
+                <div className="profile-sheet-details">
+                  <form
+                    className="profile-sheet-block"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void sendAction({ action: 'username.set', username: usernameDraft }).then(
+                        (ok) => {
+                          if (ok) setUsernameStatus(null);
+                        },
+                      );
+                    }}
+                  >
+                    <div className="athlete-row-between">
+                      <strong>Tu @usuario único</strong>
+                      <small className="personal-muted">
+                        {!data.user.canChangeUsername
+                          ? 'Definitivo'
+                          : data.user.username
+                            ? '1 cambio disponible'
+                            : 'Irrepetible'}
+                      </small>
                     </div>
-                    <div>
-                      <span>
-                        <Phone size={14} /> Teléfono
-                      </span>
-                      <strong>
-                        {data.user.phoneNumber || 'Sin teléfono'}{' '}
-                        {data.user.phoneNumber && (
-                          <em className={data.user.phoneNumberVerified ? 'verified' : 'pending'}>
-                            {data.user.phoneNumberVerified ? 'Verificado' : 'Pendiente'}
-                          </em>
+                    {!data.user.canChangeUsername ? (
+                      <div className="profile-locked-handle">
+                        <Lock size={15} />
+                        <strong>@{data.user.username}</strong>
+                        <small>Ya usaste tu único cambio permitido.</small>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="personal-muted">
+                          {data.user.username
+                            ? 'Solo puedes cambiar tu @usuario una vez. El sistema verifica que nadie más lo tenga.'
+                            : 'Elige tu @usuario irrepetible para entrar rápido al gym. Solo podrás cambiarlo una vez después.'}
+                        </p>
+                        <div className="athlete-username-input">
+                          <span>@</span>
+                          <input
+                            value={usernameDraft}
+                            onChange={(e) => checkUsername(e.target.value)}
+                            placeholder="ej. carlos_fit"
+                            minLength={3}
+                            maxLength={24}
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            required
+                          />
+                        </div>
+                        {usernameChecking && (
+                          <small className="personal-muted">Verificando disponibilidad…</small>
                         )}
-                      </strong>
-                    </div>
-                    <div>
-                      <span>
-                        <Activity size={14} /> Objetivo y medidas
+                        {!usernameChecking && usernameStatus && (
+                          <small
+                            className={
+                              usernameStatus.available ? 'athlete-text-ok' : 'athlete-text-err'
+                            }
+                          >
+                            {usernameStatus.available ? '✓ ' : '✕ '}
+                            {usernameStatus.reason}
+                          </small>
+                        )}
+                        <button
+                          className="button primary small"
+                          disabled={
+                            busy ||
+                            usernameChecking ||
+                            !usernameDraft.trim() ||
+                            (usernameStatus !== null && !usernameStatus.available) ||
+                            usernameStatus?.isCurrent === true
+                          }
+                        >
+                          <AtSign size={15} />{' '}
+                          {data.user.username
+                            ? 'Cambiar @usuario (última vez)'
+                            : 'Guardar @usuario'}
+                        </button>
+                      </>
+                    )}
+                  </form>
+
+                  {/* Immutable permanent ID */}
+                  <div className="profile-sheet-block profile-sheet-id-lock">
+                    <div className="athlete-row-between">
+                      <span className="profile-lock-label">
+                        <Lock size={14} /> ID permanente Gymia
                       </span>
-                      <strong>
-                        {data.profile.goal}
-                        {data.profile.weightKg ? ` · ${data.profile.weightKg} kg` : ''}
-                        {data.profile.heightCm ? ` · ${data.profile.heightCm} cm` : ''}
-                      </strong>
+                      <small className="personal-muted">No se modifica</small>
                     </div>
-                    <div>
-                      <span>
-                        <ShieldCheck size={14} /> Miembro desde
-                      </span>
-                      <strong>
-                        {new Date(data.user.createdAt).toLocaleDateString('es-MX', {
-                          day: 'numeric',
-                          month: 'long',
-                          year: 'numeric',
-                        })}
-                      </strong>
+                    <div className="athlete-row-between">
+                      <code className="profile-permanent-code">{data.profile.publicId}</code>
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        onClick={() => copyText(data.profile.publicId, 'sheetPublicId')}
+                      >
+                        {copiedKey === 'sheetPublicId' ? <Check size={14} /> : <Copy size={14} />}{' '}
+                        {copiedKey === 'sheetPublicId' ? 'Copiado' : 'Copiar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Summary of Contact & Health */}
+                  <div className="profile-sheet-block">
+                    <div className="athlete-row-between">
+                      <strong>Resumen de cuenta</strong>
+                      <button
+                        type="button"
+                        className="text-button"
+                        style={{ fontSize: 12, padding: 0 }}
+                        onClick={() => setProfileSheetTab('health')}
+                      >
+                        Editar todo
+                      </button>
+                    </div>
+                    <div className="profile-data-list">
+                      <div>
+                        <span>
+                          <Mail size={14} /> Correo
+                        </span>
+                        <strong>
+                          {data.user.email}{' '}
+                          <em className={data.user.emailVerified ? 'verified' : 'pending'}>
+                            {data.user.emailVerified ? 'Verificado' : 'Pendiente'}
+                          </em>
+                        </strong>
+                      </div>
+                      <div>
+                        <span>
+                          <Phone size={14} /> Teléfono
+                        </span>
+                        <strong>
+                          {data.user.phoneNumber || 'Sin teléfono'}{' '}
+                          {data.user.phoneNumber && (
+                            <em className={data.user.phoneNumberVerified ? 'verified' : 'pending'}>
+                              {data.user.phoneNumberVerified ? 'Verificado' : 'Pendiente'}
+                            </em>
+                          )}
+                        </strong>
+                      </div>
+                      {(data.profile.allergies || data.profile.medicalConditions) && (
+                        <div>
+                          <span>
+                            <HeartPulse size={14} /> Ficha médica
+                          </span>
+                          <strong>
+                            {[data.profile.allergies, data.profile.medicalConditions]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </strong>
+                        </div>
+                      )}
+                      <div>
+                        <span>
+                          <ShieldCheck size={14} /> Miembro desde
+                        </span>
+                        <strong>
+                          {new Date(data.user.createdAt).toLocaleDateString('es-MX', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                          })}
+                        </strong>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              /* Editable Full Personal + Medical / Allergies / Disabilities / Emergency Form */
+              <form
+                className="profile-health-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  void sendAction({
+                    action: 'account.update',
+                    name: String(fd.get('name') || ''),
+                    phoneNumber: String(fd.get('phoneNumber') || ''),
+                    birthDate: String(fd.get('birthDate') || '') || null,
+                    gender: String(fd.get('gender') || ''),
+                    bloodType: String(fd.get('bloodType') || ''),
+                    experienceLevel: String(fd.get('experienceLevel') || 'INTERMEDIATE'),
+                    allergies: String(fd.get('allergies') || ''),
+                    medicalConditions: String(fd.get('medicalConditions') || ''),
+                    emergencyContactName: String(fd.get('emergencyContactName') || ''),
+                    emergencyContactPhone: String(fd.get('emergencyContactPhone') || ''),
+                  });
+                }}
+              >
+                <div className="profile-health-grid">
+                  <label className="personal-field">
+                    Nombre completo
+                    <input name="name" defaultValue={data.user.name} required minLength={2} />
+                  </label>
+                  <label className="personal-field">
+                    Correo electrónico (inicio de sesión)
+                    <input value={data.user.email} disabled />
+                  </label>
+                  <label className="personal-field">
+                    Teléfono móvil
+                    <input
+                      name="phoneNumber"
+                      type="tel"
+                      defaultValue={data.user.phoneNumber || ''}
+                      placeholder="+52 55 1234 5678"
+                    />
+                  </label>
+                  <label className="personal-field">
+                    Fecha de nacimiento
+                    <input
+                      name="birthDate"
+                      type="date"
+                      defaultValue={toLocalDateInput(data.profile.birthDate)}
+                    />
+                  </label>
+                  <label className="personal-field">
+                    Género (opcional)
+                    <select name="gender" defaultValue={data.profile.gender}>
+                      <option value="">Prefiero no decir</option>
+                      <option value="Mujer">Mujer</option>
+                      <option value="Hombre">Hombre</option>
+                      <option value="Otro">Otro</option>
+                    </select>
+                  </label>
+                  <label className="personal-field">
+                    Nivel de experiencia
+                    <select name="experienceLevel" defaultValue={data.profile.experienceLevel}>
+                      <option value="BEGINNER">Principiante</option>
+                      <option value="INTERMEDIATE">Intermedio</option>
+                      <option value="ADVANCED">Avanzado</option>
+                    </select>
+                  </label>
+                  <label className="personal-field">
+                    Tipo de sangre (opcional)
+                    <select name="bloodType" defaultValue={data.profile.bloodType}>
+                      <option value="">Sin especificar</option>
+                      {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((bt) => (
+                        <option key={bt} value={bt}>
+                          {bt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="personal-field">
+                    Contacto de emergencia (nombre)
+                    <input
+                      name="emergencyContactName"
+                      defaultValue={data.profile.emergencyContactName}
+                      placeholder="Ej. Mamá / Pareja / Familiar"
+                    />
+                  </label>
+                  <label className="personal-field">
+                    Teléfono de emergencia
+                    <input
+                      name="emergencyContactPhone"
+                      type="tel"
+                      defaultValue={data.profile.emergencyContactPhone}
+                      placeholder="+52 55 0000 0000"
+                    />
+                  </label>
+                </div>
+
+                <label className="personal-field">
+                  Alergias (medicamentos, alimentos o ninguna)
+                  <input
+                    name="allergies"
+                    defaultValue={data.profile.allergies}
+                    placeholder="Ej. Penicilina, frutos secos, ninguna…"
+                  />
+                </label>
+
+                <label className="personal-field">
+                  Condiciones médicas, lesiones o alguna discapacidad
+                  <textarea
+                    name="medicalConditions"
+                    rows={3}
+                    defaultValue={data.profile.medicalConditions}
+                    placeholder="Ej. Asma, lesión de rodilla, movilidad reducida, diabetes, ninguna…"
+                  />
+                </label>
+
+                <div className="inline-actions">
+                  <button className="button primary" disabled={busy}>
+                    <Check size={16} /> Guardar mis datos y ficha médica
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="profile-sheet-footer">
               {!data.user.emailVerified && !data.user.phoneNumberVerified && (

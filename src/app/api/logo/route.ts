@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { allow, ensure, AppError } from '@/lib/domain';
+import { openUrlToken } from '@/lib/url-hash';
 import { context } from '@/server/context';
 import { json, errorResponse, sameOrigin } from '@/server/http';
 import { MAX_LOGO_INPUT, optimizeLogo, saveLogo } from '@/server/logo';
@@ -14,7 +15,9 @@ function origin(request: Request) {
 }
 export async function GET(request: Request) {
   try {
-    const tenantId = new URL(request.url).searchParams.get('tenant');
+    const params = new URL(request.url).searchParams;
+    const ref = params.get('ref');
+    const tenantId = ref ? openUrlToken('logo', ref) : params.get('tenant');
     ensure(tenantId, 'Gimnasio requerido.');
     const c = await context(tenantId);
     const logo = await db.tenantLogo.findUnique({ where: { tenantId: c.tenantId } });
