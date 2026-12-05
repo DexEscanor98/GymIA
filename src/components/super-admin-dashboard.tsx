@@ -234,33 +234,6 @@ const planBarTones: Record<keyof typeof saasPlans, string> = {
   PREMIUM: 'linear-gradient(90deg, #b48a46, #e4d5be)',
 };
 
-const tabMeta: Record<AdminTab, { title: string; subtitle: string }> = {
-  overview: {
-    title: 'Resumen del ecosistema',
-    subtitle: 'Métricas globales, distribución de planes y salud en vivo',
-  },
-  gyms: {
-    title: 'Gimnasios y dueños',
-    subtitle: 'Edita planes SaaS, vigencias, límites o mueve gimnasios a la papelera',
-  },
-  users: {
-    title: 'Usuarios y permisos',
-    subtitle: 'Control total sobre atletas, dueños, Gymia Plus y roles de acceso',
-  },
-  billing: {
-    title: 'Cobros, planes y leads',
-    subtitle: 'Suscripciones SaaS, membresías Gymia Plus y solicitudes de nutriólogo',
-  },
-  trash: {
-    title: 'Papelera de 30 días',
-    subtitle: 'Restaura cuentas o gimnasios antes de la eliminación definitiva',
-  },
-  activity: {
-    title: 'Auditoría y legal',
-    subtitle: 'Bitácora de operaciones y aceptaciones de contratos digitales',
-  },
-};
-
 function initials(name: string) {
   return name
     .split(' ')
@@ -503,64 +476,45 @@ export function SuperAdminDashboard({
     setToast(`Exportados ${filteredUsers.length} usuarios para Excel.`);
   };
 
-  const navGroups: {
+  const navItems: {
+    id: AdminTab;
     label: string;
-    items: {
-      id: AdminTab;
-      label: string;
-      shortLabel: string;
-      icon: typeof LayoutDashboard;
-      badge?: number;
-      tone?: 'amber';
-    }[];
+    shortLabel: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
   }[] = [
+    { id: 'overview', label: 'Resumen', shortLabel: 'Resumen', icon: LayoutDashboard },
     {
-      label: 'General',
-      items: [{ id: 'overview', label: 'Resumen', shortLabel: 'Resumen', icon: LayoutDashboard }],
+      id: 'gyms',
+      label: 'Gimnasios',
+      shortLabel: 'Gyms',
+      icon: Building2,
+      badge: data.kpis.totalGyms,
     },
     {
-      label: 'Gestión',
-      items: [
-        {
-          id: 'gyms',
-          label: 'Gimnasios',
-          shortLabel: 'Gyms',
-          icon: Building2,
-          badge: data.kpis.totalGyms,
-        },
-        {
-          id: 'users',
-          label: 'Usuarios y Dueños',
-          shortLabel: 'Usuarios',
-          icon: Users,
-          badge: data.kpis.totalUsers,
-        },
-        {
-          id: 'billing',
-          label: 'Cobros y Planes',
-          shortLabel: 'Cobros',
-          icon: CreditCard,
-          badge: data.kpis.paidGymsCount + data.kpis.activePlusCount || undefined,
-        },
-      ],
+      id: 'users',
+      label: 'Usuarios',
+      shortLabel: 'Usuarios',
+      icon: Users,
+      badge: data.kpis.totalUsers,
     },
     {
-      label: 'Sistema',
-      items: [
-        {
-          id: 'trash',
-          label: 'Papelera (30d)',
-          shortLabel: 'Papelera',
-          icon: Trash2,
-          badge: data.kpis.trashCount || undefined,
-          tone: data.kpis.trashCount ? 'amber' : undefined,
-        },
-        { id: 'activity', label: 'Auditoría y Legal', shortLabel: 'Auditoría', icon: ShieldCheck },
-      ],
+      id: 'billing',
+      label: 'Cobros',
+      shortLabel: 'Cobros',
+      icon: CreditCard,
+      badge: data.kpis.paidGymsCount + data.kpis.activePlusCount || undefined,
     },
+    {
+      id: 'trash',
+      label: 'Papelera',
+      shortLabel: 'Papelera',
+      icon: Trash2,
+      badge: data.kpis.trashCount || undefined,
+    },
+    { id: 'activity', label: 'Auditoría', shortLabel: 'Auditoría', icon: ShieldCheck },
   ];
 
-  const allNavItems = navGroups.flatMap((g) => g.items);
   const totalGymsForPct = Math.max(1, data.kpis.totalGyms);
   const recentGyms = data.gyms.slice(0, 4);
   const recentUsers = data.users.slice(0, 4);
@@ -571,94 +525,73 @@ export function SuperAdminDashboard({
   };
 
   return (
-    <div className="sa-layout">
-      {/* ==================== DESKTOP FIXED OBSIDIAN SIDEBAR ==================== */}
-      <aside className="sa-sidebar" aria-label="Menú Super Admin">
-        <div className="sa-sidebar-head">
-          <button
-            type="button"
-            className="sa-sidebar-brand"
-            onClick={() => switchTab('overview')}
-          >
-            <span className="sa-sidebar-orb">
-              <Crown size={17} />
-            </span>
-            <span>
-              <strong className="brand-wordmark">
-                gymia<span className="sa-gold-dot">.</span>
-              </strong>
-              <small>SUPER ADMIN</small>
-            </span>
-          </button>
-        </div>
-
-        <nav className="sa-sidebar-nav">
-          {navGroups.map((group) => (
-            <div key={group.label} className="sa-nav-group">
-              <span className="sa-nav-group-label">{group.label}</span>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`sa-nav-item ${active ? 'active' : ''}`}
-                    onClick={() => switchTab(item.id)}
-                  >
-                    <span className="sa-nav-item-left">
-                      <Icon size={16} />
-                      <span>{item.label}</span>
-                    </span>
-                    {item.badge !== undefined && (
-                      <span className={`sa-nav-count ${item.tone === 'amber' ? 'amber' : ''}`}>
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        <div className="sa-sidebar-quick">
-          <button
-            type="button"
-            className="sa-sidebar-cta"
-            onClick={() => setAnnounceOpen(true)}
-          >
-            <Megaphone size={15} />
-            <span>Enviar aviso global</span>
-          </button>
-          <Link href="/gym" className="sa-sidebar-link">
-            <Building2 size={15} />
-            <span>Abrir Mi Gimnasio</span>
-            <ArrowUpRight size={14} style={{ marginLeft: 'auto', opacity: 0.65 }} />
-          </Link>
-        </div>
-
-        <div className="sa-sidebar-footer">
-          <div className="sa-admin-profile">
-            <span className="sa-admin-avatar">{initials(admin.name)}</span>
-            <div className="sa-admin-meta">
-              <strong>{admin.name}</strong>
-              <small>{admin.email}</small>
-            </div>
-          </div>
-          <div className="sa-sidebar-footer-actions">
+    <div className="sa-shell">
+      {/* Apple Liquid Glass Floating Top Navigation */}
+      <header className="ios-glass-header sa-header">
+        <div className="ios-header-inner">
+          <div className="ios-header-brand">
             <button
               type="button"
-              className="sa-sidebar-icon-btn"
+              className="sa-brand-chip"
+              onClick={() => switchTab('overview')}
+              style={{ border: 0, background: 'none', textAlign: 'left', padding: 0 }}
+            >
+              <span className="sa-brand-orb">
+                <Crown size={16} />
+              </span>
+              <span>
+                <strong className="brand-wordmark">
+                  gymia<span className="brand-dot">.</span>
+                </strong>
+                <small>Super Admin · {admin.name.split(' ')[0]}</small>
+              </span>
+            </button>
+          </div>
+
+          <nav className="ios-nav-capsule" aria-label="Navegación Super Admin">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`ios-nav-pill ${tab === item.id ? 'active' : ''}`}
+                  onClick={() => switchTab(item.id)}
+                >
+                  <Icon size={15} />
+                  <span>{item.label}</span>
+                  {item.badge !== undefined && <span className="ios-pill-badge">{item.badge}</span>}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="ios-header-actions">
+            <button
+              type="button"
+              className="ios-utility-pill"
+              title="Enviar aviso global"
+              onClick={() => setAnnounceOpen(true)}
+            >
+              <Megaphone size={15} />
+              <span>Aviso</span>
+            </button>
+            <Link href="/gym" className="ios-utility-pill" title="Abrir mi panel de gimnasio">
+              <Building2 size={15} />
+              <span>Mi Gym</span>
+            </Link>
+            <button
+              type="button"
+              className="ios-icon-glass"
               title="Actualizar datos"
               disabled={busy}
               onClick={() => void refresh()}
             >
-              <RefreshCw size={15} className={busy ? 'sa-spin' : ''} />
+              <RefreshCw size={16} className={busy ? 'sa-spin' : ''} />
             </button>
             <button
               type="button"
-              className="sa-sidebar-icon-btn danger"
+              className="ios-profile-pill"
               title="Cerrar sesión"
               onClick={() => void handleSignOut()}
             >
@@ -666,65 +599,9 @@ export function SuperAdminDashboard({
             </button>
           </div>
         </div>
-      </aside>
+      </header>
 
-      {/* ==================== RIGHT MAIN WORKSPACE ==================== */}
-      <div className="sa-main">
-        {/* Solid-Edge Frosted Topbar (top: 0, zero gap above, never clips behind cards) */}
-        <header className="sa-topbar">
-          <div className="sa-topbar-inner">
-            <div className="sa-topbar-left">
-              <button
-                type="button"
-                className="sa-mobile-brand"
-                onClick={() => switchTab('overview')}
-                aria-label="Inicio Super Admin"
-              >
-                <span className="sa-brand-orb">
-                  <Crown size={15} />
-                </span>
-              </button>
-              <div className="sa-topbar-heading">
-                <h1>{tabMeta[tab].title}</h1>
-                <p>{tabMeta[tab].subtitle}</p>
-              </div>
-            </div>
-
-            <div className="sa-topbar-actions">
-              <button
-                type="button"
-                className="sa-top-btn"
-                onClick={() => setAnnounceOpen(true)}
-              >
-                <Megaphone size={15} />
-                <span>Aviso</span>
-              </button>
-              <Link href="/gym" className="sa-top-btn sa-top-btn-mobile-show">
-                <Building2 size={15} />
-                <span>Mi Gym</span>
-              </Link>
-              <button
-                type="button"
-                className="sa-top-icon-btn"
-                title="Actualizar datos"
-                disabled={busy}
-                onClick={() => void refresh()}
-              >
-                <RefreshCw size={15} className={busy ? 'sa-spin' : ''} />
-              </button>
-              <button
-                type="button"
-                className="sa-top-icon-btn sa-mobile-only"
-                title="Cerrar sesión"
-                onClick={() => void handleSignOut()}
-              >
-                <LogOut size={15} />
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <main className="sa-content">
+      <main className="sa-content">
           {error && (
             <div className="form-error" role="alert">
               {error}
@@ -1855,13 +1732,12 @@ export function SuperAdminDashboard({
                 </section>
               </div>
             )}
-          </div>
-        </main>
-      </div>
+        </div>
+      </main>
 
-      {/* ==================== MOBILE / TABLET FLOATING DOCK ==================== */}
-      <nav className="sa-mobile-dock" aria-label="Menú inferior Super Admin">
-        {allNavItems.map((item) => {
+      {/* Mobile Apple Floating Dock */}
+      <nav className="ios-floating-dock" aria-label="Menú inferior Super Admin">
+        {navItems.map((item) => {
           const Icon = item.icon;
           return (
             <button
