@@ -23,7 +23,11 @@ import {
   parseSpreadsheetFile,
 } from '../src/server/excel-import';
 import { hashRouteSlug, openUrlToken, sealUrlToken } from '../src/lib/url-hash';
-import { searchLocalFoods } from '../src/lib/foods-catalog';
+import {
+  computeFoodForUnit,
+  estimateNutritionFromText,
+  searchLocalFoods,
+} from '../src/lib/foods-catalog';
 import { personalPlusPricing, planPriceCents, saasPlans } from '../src/lib/saas-plans';
 describe('reglas del gimnasio', () => {
   const now = new Date('2026-09-18T18:00:00Z');
@@ -150,6 +154,15 @@ describe('hasheo de URLs y búsqueda nutricional estimada', () => {
     expect(items[0].calories).toBeGreaterThan(100);
     expect(items[0].proteinGrams).toBeGreaterThan(20);
     expect(items[0].source).toContain('estimado');
+
+    const chicken200g = computeFoodForUnit(items[0], 'grams', 200);
+    expect(chicken200g.calories).toBe(items[0].calories * 2);
+    expect(chicken200g.proteinGrams).toBe(items[0].proteinGrams * 2);
+
+    const freeEst = estimateNutritionFromText('200g pechuga de pollo, 1 taza arroz y 2 tortillas');
+    expect(freeEst.matched).toBe(true);
+    expect(freeEst.calories).toBeGreaterThan(500);
+    expect(freeEst.proteinGrams).toBeGreaterThan(55);
   });
 });
 

@@ -46,7 +46,15 @@ import { authClient } from '@/lib/auth-client';
 import { LegalCheckoutDialog } from './legal-checkout-dialog';
 import { BarcodeFoodScanner } from './barcode-food-scanner';
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
-import type { FoodNutritionItem } from '@/lib/foods-catalog';
+import {
+  computeFoodForUnit,
+  estimateNutritionFromText,
+  MEAL_MEASURE_UNITS,
+  QUICK_FOOD_PRESETS,
+  searchLocalFoods,
+  type FoodNutritionItem,
+  type MealMeasureUnit,
+} from '@/lib/foods-catalog';
 import { personalPlusPricing, type BillingInterval } from '@/lib/saas-plans';
 
 const ROUTINE_TEMPLATES: { title: string; details: string; exercises: RoutineExercise[] }[] = [
@@ -304,12 +312,25 @@ export function PersonalDashboard({
   const [profileGymIndex, setProfileGymIndex] = useState(0);
   const [avatarBusy, setAvatarBusy] = useState(false);
 
-  // Auto-macro Food Finder state (MyFitnessPal / Yazio style)
+  // Auto-macro Food Finder state (grams, portion, plate, cup, piece, tbsp + multi-item plate)
   const [foodQuery, setFoodQuery] = useState('');
   const [foodResults, setFoodResults] = useState<FoodNutritionItem[]>([]);
   const [foodSearching, setFoodSearching] = useState(false);
   const [selectedFood, setSelectedFood] = useState<FoodNutritionItem | null>(null);
-  const [servings, setServings] = useState(1);
+  const [measureUnit, setMeasureUnit] = useState<MealMeasureUnit>('grams');
+  const [measureAmount, setMeasureAmount] = useState<number>(150);
+  const [mealPlate, setMealPlate] = useState<
+    {
+      id: string;
+      label: string;
+      calories: number;
+      proteinGrams: number;
+      carbsGrams: number;
+      fatGrams: number;
+    }[]
+  >([]);
+  const [manualMacroEdit, setManualMacroEdit] = useState(false);
+  const [autoEstimatedNote, setAutoEstimatedNote] = useState('');
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
   const [plusBillingInterval, setPlusBillingInterval] = useState<BillingInterval>('MONTHLY');
   const foodTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -522,15 +543,108 @@ export function PersonalDashboard({
     }
   };
 
-  const applyFoodWithServings = (item: FoodNutritionItem, nextServings: number) => {
-    const mult = Math.max(0.25, Math.min(20, Math.round(nextServings * 4) / 4));
+  const syncMealFromPlateAndSelection = (
+    plate: typeof mealPlate,
+    food: FoodNutritionItem | null,
+    unit: MealMeasureUnit,
+    amount: number,
+  ) => {
+    const items = [...plate];
+    if (food) {
+      const calc = computeFoodForUnit(food, unit, amount);
+      items.push({
+        id: 'current',
+        label: calc.label,
+        calories: calc.calories,
+        proteinGrams: calc.proteinGrams,
+        carbsGrams: calc.carbsGrams,
+        fatGrams: calc.fatGrams,
+      });
+    }
+    if (!items.length) return;
+    setMealFoods(items.map((i) => i.label).join(' + '));
+    setMealCalories(String(items.reduce((s, i) => s + i.calories, 0)));
+    setMealProtein(String(items.reduce((s, i) => s + i.proteinGrams, 0)));
+    setMealCarbs(String(items.reduce((s, i) => s + i.carbsGrams, 0)));
+    setMealFat(String(items.reduce((s, i) => s + i.fatGrams, 0)));
+    setAutoEstimatedNote('Calculado automáticamente según tu porción / gramos (estimado).');
+  };
+
+  const selectFoodItem = (item: FoodNutritionItem) => {
+    const defaultUnit: MealMeasureUnit = item.defaultUnit || 'grams';
+    const unitMeta =
+      MEAL_MEASURE_UNITS.find((u) => u.key === defaultUnit) || MEAL_MEASURE_UNITS[0];
+    const defaultAmt = defaultUnit === 'grams' ? item.gramsPerServing || 100 : unitMeta.defaultAmount;
     setSelectedFood(item);
-    setServings(mult);
-    setMealFoods(`${mult === 1 ? '' : `${mult}× `}${item.name} (${item.servingLabel})`);
-    setMealCalories(String(Math.round(item.calories * mult)));
-    setMealProtein(String(Math.round(item.proteinGrams * mult)));
-    setMealCarbs(String(Math.round(item.carbsGrams * mult)));
-    setMealFat(String(Math.round(item.fatGrams * mult)));
+    setMeasureUnit(defaultUnit);
+    setMeasureAmount(defaultAmt);
+    syncMealFromPlateAndSelection(mealPlate, item, defaultUnit, defaultAmt);
+  };
+
+  const updateMeasure = (nextUnit: MealMeasureUnit, nextAmount?: number) => {
+    const unitMeta = MEAL_MEASURE_UNITS.find((u) => u.key === nextUnit) || MEAL_MEASURE_UNITS[0];
+    const amt =
+      nextAmount !== undefined
+        ? Math.max(nextUnit === 'grams' ? 5 : 0.25, Math.min(5000, Math.round(nextAmount * 100) / 100))
+        : nextUnit === 'grams'
+          ? selectedFood?.gramsPerServing || 100
+          : unitMeta.defaultAmount;
+    setMeasureUnit(nextUnit);
+    setMeasureAmount(amt);
+    if (selectedFood) {
+      syncMealFromPlateAndSelection(mealPlate, selectedFood, nextUnit, amt);
+    }
+  };
+
+  const commitSelectedToPlate = () => {
+    if (!selectedFood) return;
+    const calc = computeFoodForUnit(selectedFood, measureUnit, measureAmount);
+    const nextPlate = [
+      ...mealPlate,
+      {
+        id: `${selectedFood.id}-${Date.now()}`,
+        label: calc.label,
+        calories: calc.calories,
+        proteinGrams: calc.proteinGrams,
+        carbsGrams: calc.carbsGrams,
+        fatGrams: calc.fatGrams,
+      },
+    ];
+    setMealPlate(nextPlate);
+    setSelectedFood(null);
+    setFoodQuery('');
+    syncMealFromPlateAndSelection(nextPlate, null, measureUnit, measureAmount);
+  };
+
+  const removeFromPlate = (id: string) => {
+    const nextPlate = mealPlate.filter((p) => p.id !== id);
+    setMealPlate(nextPlate);
+    if (nextPlate.length || selectedFood) {
+      syncMealFromPlateAndSelection(nextPlate, selectedFood, measureUnit, measureAmount);
+    } else {
+      setMealFoods('');
+      setMealCalories('');
+      setMealProtein('');
+      setMealCarbs('');
+      setMealFat('');
+      setAutoEstimatedNote('');
+    }
+  };
+
+  const handleFreeTextFoodChange = (value: string) => {
+    setMealFoods(value);
+    if (!selectedFood && mealPlate.length === 0) {
+      const est = estimateNutritionFromText(value);
+      if (est.matched) {
+        setMealCalories(String(est.calories));
+        setMealProtein(String(est.proteinGrams));
+        setMealCarbs(String(est.carbsGrams));
+        setMealFat(String(est.fatGrams));
+        setAutoEstimatedNote(`Calculado automáticamente: ${est.matchedNames.join(' + ')} (estimado).`);
+      } else {
+        setAutoEstimatedNote('');
+      }
+    }
   };
 
   const searchFood = (q: string) => {
@@ -892,6 +1006,10 @@ export function PersonalDashboard({
       setMealProtein('');
       setMealCarbs('');
       setMealFat('');
+      setSelectedFood(null);
+      setMealPlate([]);
+      setAutoEstimatedNote('');
+      setManualMacroEdit(false);
     }
   };
 
@@ -2153,21 +2271,20 @@ export function PersonalDashboard({
                   ))}
                 </div>
 
-                {/* Auto-macro Food Search (Catálogo Gymia + Open Food Facts + Escáner de código) */}
+                {/* Auto-macro Food Search (Gramos, Porción, Plato, Taza, Pieza, Cucharada + Escáner) */}
                 <div className="food-finder">
                   <label className="personal-field">
-                    Buscar alimento o escanear código de barras
+                    Busca un alimento o escanea su código (calculamos macros solos)
                     <div className="food-search-box">
                       <Search size={16} />
                       <input
                         value={foodQuery}
                         onChange={(e) => searchFood(e.target.value)}
-                        placeholder="Ej. pechuga de pollo, huevo, avena, tacos, Oikos…"
+                        placeholder="Ej. pechuga de pollo, huevo, arroz, avena, tacos…"
                       />
                       <button
                         type="button"
-                        className="button secondary small"
-                        style={{ flexShrink: 0 }}
+                        className="button secondary small food-scan-btn"
                         onClick={() => setBarcodeScannerOpen(true)}
                         title="Escanear código de barras"
                       >
@@ -2188,6 +2305,29 @@ export function PersonalDashboard({
                       )}
                     </div>
                   </label>
+
+                  {/* Quick 1-tap popular foods */}
+                  {!foodQuery && !selectedFood && (
+                    <div className="food-quick-row">
+                      <small className="personal-muted">Rápidos:</small>
+                      <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
+                        {QUICK_FOOD_PRESETS.slice(0, 8).map((presetName) => (
+                          <button
+                            key={presetName}
+                            type="button"
+                            className="athlete-chip"
+                            onClick={() => {
+                              const hit = searchLocalFoods(presetName, 1)[0];
+                              if (hit) selectFoodItem(hit);
+                            }}
+                          >
+                            + {presetName.split(' ')[0]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {foodSearching && (
                     <small className="personal-muted">Buscando valores nutricionales…</small>
                   )}
@@ -2199,7 +2339,7 @@ export function PersonalDashboard({
                           type="button"
                           className="food-result-item"
                           onClick={() => {
-                            applyFoodWithServings(item, 1);
+                            selectFoodItem(item);
                             setFoodResults([]);
                             setFoodQuery('');
                           }}
@@ -2221,135 +2361,263 @@ export function PersonalDashboard({
                     </div>
                   )}
 
-                  {selectedFood && (
-                    <div className="food-portion-card">
-                      <div className="athlete-row-between">
-                        <div>
-                          <strong>{selectedFood.name}</strong>
-                          <small className="personal-muted" style={{ display: 'block' }}>
-                            Porción base: {selectedFood.servingLabel} · {selectedFood.source}
-                          </small>
-                        </div>
-                        <button
-                          type="button"
-                          className="icon-button"
-                          aria-label="Quitar alimento seleccionado"
-                          onClick={() => setSelectedFood(null)}
-                        >
-                          <X size={15} />
-                        </button>
-                      </div>
-                      <div className="food-portion-controls">
-                        <span>Porciones:</span>
-                        <div className="food-portion-stepper">
+                  {mealPlate.length > 0 && (
+                    <div className="meal-plate-list">
+                      <small className="personal-muted" style={{ fontWeight: 700 }}>
+                        Alimentos agregados a esta comida ({mealPlate.length}):
+                      </small>
+                      {mealPlate.map((item) => (
+                        <div key={item.id} className="meal-plate-row">
+                          <div>
+                            <strong>{item.label}</strong>
+                            <small>
+                              {item.calories} kcal · P {item.proteinGrams}g · C {item.carbsGrams}g ·
+                              G {item.fatGrams}g
+                            </small>
+                          </div>
                           <button
                             type="button"
                             className="icon-button"
-                            aria-label="Menos porción"
-                            onClick={() => applyFoodWithServings(selectedFood, servings - 0.5)}
+                            aria-label="Quitar alimento"
+                            onClick={() => removeFromPlate(item.id)}
                           >
-                            <Minus size={14} />
-                          </button>
-                          <strong>{servings}</strong>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label="Más porción"
-                            onClick={() => applyFoodWithServings(selectedFood, servings + 0.5)}
-                          >
-                            <Plus size={14} />
+                            <X size={14} />
                           </button>
                         </div>
-                        <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
-                          {[0.5, 1, 1.5, 2, 3].map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              className={`athlete-chip ${servings === p ? 'active' : ''}`}
-                              onClick={() => applyFoodWithServings(selectedFood, p)}
-                            >
-                              {p}×
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <span className="food-estimate-badge">
-                        Estimado nutricional aproximado — puedes editar cualquier valor abajo.
-                      </span>
+                      ))}
                     </div>
                   )}
+
+                  {selectedFood && (() => {
+                    const currentUnit =
+                      MEAL_MEASURE_UNITS.find((u) => u.key === measureUnit) ||
+                      MEAL_MEASURE_UNITS[0];
+                    const preview = computeFoodForUnit(selectedFood, measureUnit, measureAmount);
+                    return (
+                      <div className="food-portion-card">
+                        <div className="athlete-row-between">
+                          <div>
+                            <strong>{selectedFood.name}</strong>
+                            <small className="personal-muted" style={{ display: 'block' }}>
+                              Referencia: {selectedFood.servingLabel} · ~{preview.estimatedGrams} g
+                              calculados
+                            </small>
+                          </div>
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label="Quitar alimento seleccionado"
+                            onClick={() => {
+                              setSelectedFood(null);
+                              if (!mealPlate.length) {
+                                setMealFoods('');
+                                setMealCalories('');
+                                setMealProtein('');
+                                setMealCarbs('');
+                                setMealFat('');
+                                setAutoEstimatedNote('');
+                              } else {
+                                syncMealFromPlateAndSelection(
+                                  mealPlate,
+                                  null,
+                                  measureUnit,
+                                  measureAmount,
+                                );
+                              }
+                            }}
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+
+                        {/* Measurement Unit Selector */}
+                        <div className="food-unit-section">
+                          <span className="food-unit-label">¿Cómo lo quieres medir?</span>
+                          <div className="food-unit-pills">
+                            {MEAL_MEASURE_UNITS.map((u) => (
+                              <button
+                                key={u.key}
+                                type="button"
+                                className={`athlete-chip ${measureUnit === u.key ? 'active' : ''}`}
+                                onClick={() => updateMeasure(u.key)}
+                              >
+                                {u.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Quantity Input + Stepper + Quick Presets */}
+                        <div className="food-portion-controls">
+                          <div className="food-portion-stepper">
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label="Restar cantidad"
+                              onClick={() =>
+                                updateMeasure(measureUnit, measureAmount - currentUnit.step)
+                              }
+                            >
+                              <Minus size={14} />
+                            </button>
+                            <input
+                              type="number"
+                              className="food-qty-input"
+                              aria-label="Cantidad"
+                              step={measureUnit === 'grams' ? 5 : 0.25}
+                              min={measureUnit === 'grams' ? 5 : 0.25}
+                              max={5000}
+                              value={measureAmount}
+                              onChange={(e) =>
+                                updateMeasure(measureUnit, Number(e.target.value) || 0)
+                              }
+                            />
+                            <span className="food-qty-unit">{currentUnit.short}</span>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label="Sumar cantidad"
+                              onClick={() =>
+                                updateMeasure(measureUnit, measureAmount + currentUnit.step)
+                              }
+                            >
+                              <Plus size={14} />
+                            </button>
+                          </div>
+                          <div className="athlete-chip-row" style={{ marginBottom: 0 }}>
+                            {currentUnit.presets.map((p) => (
+                              <button
+                                key={p}
+                                type="button"
+                                className={`athlete-chip ${measureAmount === p ? 'active' : ''}`}
+                                onClick={() => updateMeasure(measureUnit, p)}
+                              >
+                                {p}
+                                {measureUnit === 'grams' ? 'g' : '×'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+                          <span className="food-estimate-badge">
+                            {preview.calories} kcal · P {preview.proteinGrams}g · C{' '}
+                            {preview.carbsGrams}g · G {preview.fatGrams}g
+                          </span>
+                          <button
+                            type="button"
+                            className="button secondary small"
+                            onClick={commitSelectedToPlate}
+                          >
+                            <Plus size={14} /> Sumar otro alimento
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <form
                   className="personal-form"
                   onSubmit={(e) => {
-                    void saveMeal(e).then(() => setSelectedFood(null));
+                    void saveMeal(e);
                   }}
                 >
                   <label className="personal-field">
-                    Comida
-                    <input
-                      value={mealName}
-                      onChange={(e) => setMealName(e.target.value)}
-                      required
-                    />
-                  </label>
-                  <label className="personal-field">
-                    Alimentos
+                    ¿Qué comiste? (también puedes escribir ej. &ldquo;200g pollo, 1 taza arroz y 2
+                    tortillas&rdquo;)
                     <input
                       value={mealFoods}
-                      onChange={(e) => setMealFoods(e.target.value)}
-                      placeholder="Ej. 3 huevos, 2 tortillas y aguacate"
+                      onChange={(e) => handleFreeTextFoodChange(e.target.value)}
+                      placeholder="Ej. 150g pechuga de pollo, 1 taza arroz y 1/2 aguacate"
                       required
                     />
                   </label>
-                  <div className="personal-form-grid">
-                    <label className="personal-field">
-                      Calorías
-                      <input
-                        type="number"
-                        min={0}
-                        value={mealCalories}
-                        onChange={(e) => setMealCalories(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="personal-field">
-                      Proteína (g)
-                      <input
-                        type="number"
-                        min={0}
-                        value={mealProtein}
-                        onChange={(e) => setMealProtein(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="personal-field">
-                      Carbos (g)
-                      <input
-                        type="number"
-                        min={0}
-                        value={mealCarbs}
-                        onChange={(e) => setMealCarbs(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="personal-field">
-                      Grasas (g)
-                      <input
-                        type="number"
-                        min={0}
-                        value={mealFat}
-                        onChange={(e) => setMealFat(e.target.value)}
-                        required
-                      />
-                    </label>
+
+                  {/* Auto-calculated Macro Preview (No manual math needed!) */}
+                  <div className="auto-macro-summary">
+                    <div className="auto-macro-head">
+                      <span>
+                        <Sparkles size={14} />{' '}
+                        {autoEstimatedNote || 'Resumen nutricional de esta comida (automático)'}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setManualMacroEdit((v) => !v)}
+                      >
+                        {manualMacroEdit ? 'Ocultar edición' : 'Editar macros'}
+                      </button>
+                    </div>
+                    <div className="auto-macro-pills">
+                      <div>
+                        <small>Calorías</small>
+                        <strong>{Number(mealCalories) || 0} kcal</strong>
+                      </div>
+                      <div>
+                        <small>Proteína</small>
+                        <strong>{Number(mealProtein) || 0} g</strong>
+                      </div>
+                      <div>
+                        <small>Carbos</small>
+                        <strong>{Number(mealCarbs) || 0} g</strong>
+                      </div>
+                      <div>
+                        <small>Grasas</small>
+                        <strong>{Number(mealFat) || 0} g</strong>
+                      </div>
+                    </div>
                   </div>
+
+                  {manualMacroEdit && (
+                    <div className="personal-form-grid">
+                      <label className="personal-field">
+                        Calorías
+                        <input
+                          type="number"
+                          min={0}
+                          value={mealCalories}
+                          onChange={(e) => setMealCalories(e.target.value)}
+                        />
+                      </label>
+                      <label className="personal-field">
+                        Proteína (g)
+                        <input
+                          type="number"
+                          min={0}
+                          value={mealProtein}
+                          onChange={(e) => setMealProtein(e.target.value)}
+                        />
+                      </label>
+                      <label className="personal-field">
+                        Carbos (g)
+                        <input
+                          type="number"
+                          min={0}
+                          value={mealCarbs}
+                          onChange={(e) => setMealCarbs(e.target.value)}
+                        />
+                      </label>
+                      <label className="personal-field">
+                        Grasas (g)
+                        <input
+                          type="number"
+                          min={0}
+                          value={mealFat}
+                          onChange={(e) => setMealFat(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
+
                   <div className="inline-actions">
-                    <button className="button primary" disabled={busy}>
-                      <Plus size={16} /> {editingMealId ? 'Guardar cambios' : 'Registrar'}
+                    <button
+                      className="button primary"
+                      disabled={busy || !mealFoods.trim()}
+                    >
+                      <Plus size={16} /> {editingMealId ? 'Guardar cambios' : 'Registrar comida'}
                     </button>
-                    {editingMealId && (
+                    {(editingMealId || mealPlate.length > 0 || selectedFood) && (
                       <button
                         type="button"
                         className="button secondary"
@@ -2360,9 +2628,13 @@ export function PersonalDashboard({
                           setMealProtein('');
                           setMealCarbs('');
                           setMealFat('');
+                          setSelectedFood(null);
+                          setMealPlate([]);
+                          setAutoEstimatedNote('');
+                          setManualMacroEdit(false);
                         }}
                       >
-                        Cancelar
+                        Limpiar
                       </button>
                     )}
                   </div>
@@ -4004,7 +4276,7 @@ export function PersonalDashboard({
         open={barcodeScannerOpen}
         onClose={() => setBarcodeScannerOpen(false)}
         onFound={(item) => {
-          applyFoodWithServings(item, 1);
+          selectFoodItem(item);
           setNotice(`Alimento detectado: ${item.name} (valores estimados).`);
         }}
       />

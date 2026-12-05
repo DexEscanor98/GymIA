@@ -6250,10 +6250,6 @@ body {
    ========================================================================= */
 
 @media (min-width: 640px) and (max-width: 1024px) {
-  .personal-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .athlete-macro-list.four-col {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -8940,5 +8936,264 @@ dialog[open],
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
+  }
+}
+
+
+/* ============================================================================
+   LAYOUT INTEGRITY, ALIGNMENT POLISH & AUTOMATIC MEAL CALCULATOR UI
+   ============================================================================ */
+.view-transition-stage {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.personal-grid {
+  width: 100%;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.personal-wide {
+  grid-column: 1 / -1 !important;
+  width: 100%;
+}
+
+.personal-card-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.personal-card-title > div {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.personal-card-title h2 {
+  margin: 4px 0 0;
+  line-height: 1.18;
+}
+
+.personal-card-title .button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.panel-heading {
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+
+.panel-heading > div {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.page-heading {
+  flex-wrap: wrap;
+  gap: 14px 18px;
+}
+
+.page-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Guarantee bottom clearance above floating mobile/tablet dock */
+@media (max-width: 1024px) {
+  .athlete-shell,
+  .ios-open-content {
+    padding-bottom: 124px !important;
+  }
+}
+
+/* Clean full-width single column on tablets, half-screen desktops, Folds & phones */
+@media (max-width: 960px) {
+  .personal-grid,
+  .settings-grid,
+  .athlete-linked-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .ios-action-deck {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric-grid.three,
+  .metric-grid.four {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .ios-action-deck,
+  .metric-grid.three,
+  .metric-grid.four {
+    grid-template-columns: 1fr;
+  }
+
+  .personal-card-title .button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .food-search-box {
+    flex-wrap: wrap;
+  }
+
+  .food-scan-btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Automatic Meal Calculator Styles */
+.food-quick-row {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.food-unit-section {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.food-unit-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.food-unit-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.food-qty-input {
+  width: 74px !important;
+  min-height: 36px !important;
+  padding: 6px 8px !important;
+  text-align: center;
+  font-family: var(--font-mono), monospace;
+  font-weight: 700;
+  font-size: 15px !important;
+  border-radius: 10px !important;
+}
+
+.food-qty-unit {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  padding-right: 4px;
+}
+
+.meal-plate-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(16, 185, 129, 0.06);
+  border: 1px solid rgba(16, 185, 129, 0.22);
+}
+
+.meal-plate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(14, 16, 20, 0.06);
+}
+
+.meal-plate-row strong {
+  display: block;
+  font-size: 13px;
+  color: #0e1014;
+}
+
+.meal-plate-row small {
+  color: #64748b;
+  font-size: 11.5px;
+}
+
+.auto-macro-summary {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(14, 16, 20, 0.035);
+  border: 1px solid rgba(14, 16, 20, 0.08);
+  display: grid;
+  gap: 10px;
+}
+
+.auto-macro-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.auto-macro-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.auto-macro-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.auto-macro-pills > div {
+  padding: 10px 8px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(14, 16, 20, 0.06);
+  text-align: center;
+  display: grid;
+  gap: 2px;
+}
+
+.auto-macro-pills small {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.auto-macro-pills strong {
+  font-family: var(--font-mono), monospace;
+  font-size: 15px;
+  color: #0e1014;
+}
+
+@media (max-width: 480px) {
+  .auto-macro-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

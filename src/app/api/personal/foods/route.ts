@@ -54,10 +54,14 @@ async function searchOpenFoodFacts(query: string): Promise<FoodNutritionItem[]> 
       );
       const fat = Math.round(Number(hasServing ? n.fat_serving : n.fat_100g || 0));
       const brandSuffix = p.brands ? ` · ${p.brands.split(',')[0].trim()}` : '';
+      const servingGramsMatch = (p.serving_size || '').match(/(\d+(?:\.\d+)?)\s*(g|ml)/i);
+      const gramsPerServing = hasServing && servingGramsMatch ? Math.max(10, Math.round(Number(servingGramsMatch[1]))) : 100;
       results.push({
         id: `off-${p.code || name}`,
         name: `${name}${brandSuffix}`.slice(0, 80),
         servingLabel: hasServing && p.serving_size ? p.serving_size : '100 g',
+        gramsPerServing,
+        defaultUnit: 'grams',
         calories: cal,
         proteinGrams: Math.max(0, Number.isFinite(prot) ? prot : 0),
         carbsGrams: Math.max(0, Number.isFinite(carbs) ? carbs : 0),
@@ -104,10 +108,14 @@ async function lookupOpenFoodFactsBarcode(barcode: string): Promise<FoodNutritio
     );
     const fat = Math.round(Number(hasServing ? n.fat_serving : n.fat_100g || 0));
     const brandSuffix = p.brands ? ` · ${p.brands.split(',')[0].trim()}` : '';
+    const servingGramsMatch = (p.serving_size || '').match(/(\d+(?:\.\d+)?)\s*(g|ml)/i);
+    const gramsPerServing = hasServing && servingGramsMatch ? Math.max(10, Math.round(Number(servingGramsMatch[1]))) : 100;
     return {
       id: `barcode-${clean}`,
       name: `${name}${brandSuffix}`.slice(0, 80),
       servingLabel: hasServing && p.serving_size ? p.serving_size : '100 g',
+      gramsPerServing,
+      defaultUnit: 'grams',
       calories: Math.max(0, Number.isFinite(cal) ? cal : 0),
       proteinGrams: Math.max(0, Number.isFinite(prot) ? prot : 0),
       carbsGrams: Math.max(0, Number.isFinite(carbs) ? carbs : 0),
