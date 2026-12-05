@@ -16,16 +16,20 @@ import {
   Flame,
   Home,
   Leaf,
+  Lock,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   NotebookPen,
+  Phone,
   Play,
   Plus,
   QrCode,
   Repeat,
   Scale,
   Send,
+  ShieldCheck,
   Sparkles,
   Timer,
   Trash2,
@@ -84,10 +88,12 @@ type Payload = {
   user: {
     name: string;
     email: string;
+    phoneNumber: string | null;
     publicId: string;
     username: string | null;
     emailVerified: boolean;
     phoneNumberVerified: boolean;
+    createdAt: string;
   };
   profile: {
     id: string;
@@ -211,13 +217,22 @@ export function PersonalDashboard({
     url: string;
   } | null>(null);
 
-  // Username check state
+  // Profile Sheet + auto QR state
+  const [profileSheetOpen, setProfileSheetOpen] = useState(false);
+  const [profileQrUrl, setProfileQrUrl] = useState('');
+  const [profileGymIndex, setProfileGymIndex] = useState(0);
+
+  // Username check state (debounced + race-safe)
   const [usernameDraft, setUsernameDraft] = useState('');
+  const [usernameChecking, setUsernameChecking] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState<{
     checked: string;
     available: boolean;
+    isCurrent?: boolean;
     reason: string;
   } | null>(null);
+  const usernameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const usernameSeqRef = useRef(0);
 
   // Routine editor state
   const [routineEditorOpen, setRoutineEditorOpen] = useState(false);
@@ -383,25 +398,74 @@ export function PersonalDashboard({
     });
   };
 
-  const checkUsername = async (value: string) => {
+  const checkUsername = (value: string) => {
     setUsernameDraft(value);
+    if (usernameTimerRef.current) clearTimeout(usernameTimerRef.current);
     const cleaned = value.trim().replace(/^@+/, '').toLowerCase();
-    if (cleaned.length < 3) {
+    if (!cleaned) {
+      setUsernameChecking(false);
       setUsernameStatus(null);
       return;
     }
-    try {
-      const r = await fetch('/api/personal', {
+    if (cleaned.length < 3) {
+      setUsernameChecking(false);
+      setUsernameStatus({
+        checked: cleaned,
+        available: false,
+        reason: 'Escribe al menos 3 caracteres (letras, números, punto, guion o _).',
+      });
+      return;
+    }
+    setUsernameChecking(true);
+    const seq = ++usernameSeqRef.current;
+    usernameTimerRef.current = setTimeout(() => {
+      void fetch('/api/personal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'username.check', username: cleaned }),
-      });
-      const res = await r.json();
-      if (r.ok) setUsernameStatus({ checked: cleaned, available: res.available, reason: res.reason });
-    } catch {
-      // Ignore transient check errors
-    }
+      })
+        .then(async (r) => {
+          const res = await r.json();
+          if (seq !== usernameSeqRef.current) return;
+          if (r.ok) {
+            setUsernameStatus({
+              checked: cleaned,
+              available: res.available,
+              isCurrent: res.isCurrent,
+              reason: res.reason,
+            });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (seq === usernameSeqRef.current) setUsernameChecking(false);
+        });
+    }, 240);
   };
+
+  useEffect(() => {
+    if (!profileSheetOpen || !data) return;
+    const selectedGym = data.linkedGyms[profileGymIndex] || null;
+    const qrPayload = selectedGym
+      ? selectedGym.qrToken
+      : data.profile.customGymPassCode || data.profile.publicId;
+    let cancelled = false;
+    void import('qrcode')
+      .then((q) =>
+        q.toDataURL(qrPayload, {
+          width: 320,
+          margin: 2,
+          errorCorrectionLevel: 'M',
+          color: { dark: '#111827', light: '#ffffff' },
+        }),
+      )
+      .then((url) => {
+        if (!cancelled) setProfileQrUrl(url);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [profileSheetOpen, data, profileGymIndex]);
 
   const cancelPlan = async () => {
     setBusy(true);
@@ -785,22 +849,34 @@ export function PersonalDashboard({
 
         <div className="athlete-top-actions">
           {isStaffSomewhere && (
-            <Link className="button secondary small" href="/gym">
-              Panel gym
-            </Link>
-          )}
-          {!data.user.emailVerified && !data.user.phoneNumberVerified && (
-            <Link className="button secondary small" href="/verify-account">
-              Verificar cuenta
+            <Link className="ios-utility-pill" href="/gym">
+              <Building2 size={15} />
+              <span>Panel gym</span>
             </Link>
           )}
           <button
-            className="icon-button"
-            title="Cerrar sesión"
-            aria-label="Cerrar sesión"
-            onClick={() => void authClient.signOut().then(() => location.assign('/login'))}
+            type="button"
+            className="athlete-profile-trigger"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setUsernameDraft(data.user.username || '');
+              setUsernameStatus(null);
+              setProfileSheetOpen(true);
+            }}
           >
-            <LogOut size={18} />
+            <span className="athlete-avatar-dot">
+              {data.user.name
+                .split(' ')
+                .slice(0, 2)
+                .map((n) => n[0])
+                .join('')
+                .toUpperCase()}
+            </span>
+            <span className="athlete-profile-trigger-copy">
+              <strong>Mi Perfil</strong>
+              <small>{data.user.username ? `@${data.user.username}` : 'QR · ID · @usuario'}</small>
+            </span>
+            <QrCode size={16} />
           </button>
         </div>
       </header>
@@ -2748,6 +2824,276 @@ export function PersonalDashboard({
           </button>
         ))}
       </nav>
+
+      {/* Liquid Glass User Profile Sheet (Datos + QR + ID permanente + @usuario editable) */}
+      {profileSheetOpen && (
+        <div
+          className="athlete-modal-backdrop"
+          role="presentation"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setProfileSheetOpen(false);
+          }}
+        >
+          <section
+            className="athlete-modal athlete-profile-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mi Perfil e Identidad Gymia"
+          >
+            <button
+              type="button"
+              className="icon-button athlete-modal-close"
+              aria-label="Cerrar perfil"
+              onClick={() => setProfileSheetOpen(false)}
+            >
+              <X size={20} />
+            </button>
+
+            <div className="profile-sheet-head">
+              <div className="profile-sheet-avatar">
+                {data.user.name
+                  .split(' ')
+                  .slice(0, 2)
+                  .map((n) => n[0])
+                  .join('')
+                  .toUpperCase()}
+              </div>
+              <div className="profile-sheet-title">
+                <span className="eyebrow">MI PERFIL Y CREDENCIAL</span>
+                <h2>{data.user.name}</h2>
+                <div className="athlete-inline-badges">
+                  <span className="badge green">
+                    {data.user.username ? `@${data.user.username}` : 'Sin @usuario aún'}
+                  </span>
+                  <span className="badge neutral">
+                    {data.profile.personalPlan === 'COACH' ? 'Gymia Plus' : 'Plan Gratis'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-sheet-grid">
+              {/* Left: Instant QR Pass */}
+              <div className="profile-sheet-qr">
+                {data.linkedGyms.length > 1 && (
+                  <select
+                    className="ios-pill-select"
+                    aria-label="Seleccionar gimnasio"
+                    value={profileGymIndex}
+                    onChange={(e) => setProfileGymIndex(Number(e.target.value))}
+                  >
+                    {data.linkedGyms.map((g, idx) => (
+                      <option key={g.tenantId} value={idx}>
+                        {g.tenantName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <span className="eyebrow">
+                  {data.linkedGyms[profileGymIndex]
+                    ? data.linkedGyms[profileGymIndex].tenantName
+                    : data.profile.customGymPassCode
+                      ? data.profile.customGymName || 'CREDENCIAL GUARDADA'
+                      : 'TU QR PERSONAL GYMIA'}
+                </span>
+                {profileQrUrl ? (
+                  <img
+                    src={profileQrUrl}
+                    width={210}
+                    height={210}
+                    alt={`QR de ${data.user.name}`}
+                    className="profile-sheet-qr-img"
+                  />
+                ) : (
+                  <div className="profile-sheet-qr-placeholder">Generando QR…</div>
+                )}
+                {data.linkedGyms[profileGymIndex]?.accessCode && (
+                  <div className="profile-sheet-kiosk-code">
+                    <small>Código corto para teclado</small>
+                    <strong>{data.linkedGyms[profileGymIndex].accessCode}</strong>
+                  </div>
+                )}
+                <small className="personal-muted">
+                  Muestra este QR o ingresa tu <strong>@usuario</strong> en el teclado del gimnasio.
+                </small>
+                {profileQrUrl && (
+                  <a
+                    className="button secondary small wide"
+                    href={profileQrUrl}
+                    download={`qr-${data.user.username || data.profile.publicId}.png`}
+                  >
+                    <QrCode size={15} /> Guardar QR
+                  </a>
+                )}
+              </div>
+
+              {/* Right: Editable unique @usuario + Immutable ID + User Data */}
+              <div className="profile-sheet-details">
+                {/* Editable unique @username */}
+                <form
+                  className="profile-sheet-block"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void sendAction({ action: 'username.set', username: usernameDraft }).then(
+                      (ok) => {
+                        if (ok) setUsernameStatus(null);
+                      },
+                    );
+                  }}
+                >
+                  <div className="athlete-row-between">
+                    <strong>Tu @usuario único</strong>
+                    <small className="personal-muted">Modificable · Irrepetible</small>
+                  </div>
+                  <p className="personal-muted">
+                    Úsalo al llegar al gimnasio para registrar tu entrada más rápido. Verificamos
+                    que nadie más tenga el mismo.
+                  </p>
+                  <div className="athlete-username-input">
+                    <span>@</span>
+                    <input
+                      value={usernameDraft}
+                      onChange={(e) => checkUsername(e.target.value)}
+                      placeholder="ej. carlos_fit"
+                      minLength={3}
+                      maxLength={24}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                    />
+                  </div>
+                  {usernameChecking && (
+                    <small className="personal-muted">Verificando disponibilidad…</small>
+                  )}
+                  {!usernameChecking && usernameStatus && (
+                    <small
+                      className={
+                        usernameStatus.available ? 'athlete-text-ok' : 'athlete-text-err'
+                      }
+                    >
+                      {usernameStatus.available ? '✓ ' : '✕ '}
+                      {usernameStatus.reason}
+                    </small>
+                  )}
+                  <button
+                    className="button primary small"
+                    disabled={
+                      busy ||
+                      usernameChecking ||
+                      !usernameDraft.trim() ||
+                      (usernameStatus !== null && !usernameStatus.available) ||
+                      (usernameStatus?.isCurrent === true)
+                    }
+                  >
+                    <AtSign size={15} />{' '}
+                    {data.user.username ? 'Cambiar @usuario' : 'Guardar @usuario'}
+                  </button>
+                </form>
+
+                {/* Immutable permanent ID */}
+                <div className="profile-sheet-block profile-sheet-id-lock">
+                  <div className="athlete-row-between">
+                    <span className="profile-lock-label">
+                      <Lock size={14} /> ID permanente Gymia
+                    </span>
+                    <small className="personal-muted">No se modifica</small>
+                  </div>
+                  <div className="athlete-row-between">
+                    <code className="profile-permanent-code">{data.profile.publicId}</code>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => copyText(data.profile.publicId, 'sheetPublicId')}
+                    >
+                      {copiedKey === 'sheetPublicId' ? <Check size={14} /> : <Copy size={14} />}{' '}
+                      {copiedKey === 'sheetPublicId' ? 'Copiado' : 'Copiar'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* User Account Data */}
+                <div className="profile-sheet-block">
+                  <strong>Tus datos</strong>
+                  <div className="profile-data-list">
+                    <div>
+                      <span>
+                        <Mail size={14} /> Correo
+                      </span>
+                      <strong>
+                        {data.user.email}{' '}
+                        <em className={data.user.emailVerified ? 'verified' : 'pending'}>
+                          {data.user.emailVerified ? 'Verificado' : 'Pendiente'}
+                        </em>
+                      </strong>
+                    </div>
+                    <div>
+                      <span>
+                        <Phone size={14} /> Teléfono
+                      </span>
+                      <strong>
+                        {data.user.phoneNumber || 'Sin teléfono'}{' '}
+                        {data.user.phoneNumber && (
+                          <em className={data.user.phoneNumberVerified ? 'verified' : 'pending'}>
+                            {data.user.phoneNumberVerified ? 'Verificado' : 'Pendiente'}
+                          </em>
+                        )}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>
+                        <Activity size={14} /> Objetivo y medidas
+                      </span>
+                      <strong>
+                        {data.profile.goal}
+                        {data.profile.weightKg ? ` · ${data.profile.weightKg} kg` : ''}
+                        {data.profile.heightCm ? ` · ${data.profile.heightCm} cm` : ''}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>
+                        <ShieldCheck size={14} /> Miembro desde
+                      </span>
+                      <strong>
+                        {new Date(data.user.createdAt).toLocaleDateString('es-MX', {
+                          day: 'numeric',
+                          month: 'long',
+                          year: 'numeric',
+                        })}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="profile-sheet-footer">
+              {!data.user.emailVerified && !data.user.phoneNumberVerified && (
+                <Link className="button secondary small" href="/verify-account">
+                  Verificar correo / teléfono
+                </Link>
+              )}
+              <button
+                type="button"
+                className="button secondary small"
+                onClick={() => {
+                  setProfileSheetOpen(false);
+                  setTab('profile');
+                }}
+              >
+                Editar metas y medidas
+              </button>
+              <button
+                type="button"
+                className="button secondary small profile-logout-btn"
+                onClick={() => void authClient.signOut().then(() => location.assign('/login'))}
+              >
+                <LogOut size={15} /> Cerrar sesión
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* QR Code Modal */}
       {qrModal && (

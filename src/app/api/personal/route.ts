@@ -2,7 +2,8 @@ import { headers } from 'next/headers';
 import { z } from 'zod';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { DAY_MS, ensure, membershipState, openStatus } from '@/lib/domain';
+import { Prisma } from '@/generated/prisma/client';
+import { AppError, DAY_MS, ensure, membershipState, openStatus } from '@/lib/domain';
 import {
   expiringWarning,
   isValidUsername,
@@ -32,10 +33,12 @@ async function ownedProfile() {
       id: true,
       name: true,
       email: true,
+      phoneNumber: true,
       publicId: true,
       username: true,
       emailVerified: true,
       phoneNumberVerified: true,
+      createdAt: true,
     },
   });
   const profile = await db.athleteProfile.upsert({
@@ -345,10 +348,12 @@ export async function GET() {
       user: {
         name: user.name,
         email: user.email,
+        phoneNumber: user.phoneNumber,
         publicId: user.publicId,
         username: user.username,
         emailVerified: user.emailVerified,
         phoneNumberVerified: user.phoneNumberVerified,
+        createdAt: user.createdAt,
       },
       profile: freshProfile,
       notes,
@@ -384,19 +389,26 @@ export async function POST(request: Request) {
       if (!normalized || !isValidUsername(normalized)) {
         return json({
           available: false,
+          isCurrent: false,
           normalized,
           reason: 'Usa 3 a 24 caracteres: letras minúsculas, números, punto, guion o guion bajo.',
         });
       }
-      const existing = await db.user.findUnique({
-        where: { username: normalized },
+      const existing = await db.user.findFirst({
+        where: { username: { equals: normalized, mode: 'insensitive' } },
         select: { id: true },
       });
-      const available = !existing || existing.id === user.id;
+      const isCurrent = Boolean(existing && existing.id === user.id);
+      const available = !existing || isCurrent;
       return json({
         available,
+        isCurrent,
         normalized,
-        reason: available ? 'Nombre de usuario disponible.' : 'Ese @usuario ya está en uso.',
+        reason: isCurrent
+          ? 'Es tu @usuario actual.'
+          : available
+            ? `@${normalized} está disponible.`
+            : `El usuario @${normalized} ya existe. Elige otro.`,
       });
     }
 
@@ -407,17 +419,31 @@ export async function POST(request: Request) {
         isValidUsername(normalized),
         'El @usuario debe tener entre 3 y 24 caracteres (letras, números, punto, guion o _).',
       );
-      const existing = await db.user.findUnique({
-        where: { username: normalized },
+      const existing = await db.user.findFirst({
+        where: { username: { equals: normalized, mode: 'insensitive' } },
         select: { id: true },
       });
-      ensure(!existing || existing.id === user.id, 'Ese @usuario ya está ocupado. Prueba otro.', 409);
-      const updated = await db.user.update({
-        where: { id: user.id },
-        data: { username: normalized },
-        select: { username: true },
-      });
-      return json({ ...updated, message: `Listo: tu usuario es @${normalized}.` });
+      ensure(
+        !existing || existing.id === user.id,
+        `El usuario @${normalized} ya está registrado por otra persona. Prueba otro.`,
+        409,
+      );
+      try {
+        const updated = await db.user.update({
+          where: { id: user.id },
+          data: { username: normalized },
+          select: { username: true },
+        });
+        return json({ ...updated, message: `Listo: tu usuario único es @${normalized}.` });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new AppError(
+            `El usuario @${normalized} ya está registrado por otra persona. Prueba otro.`,
+            409,
+          );
+        }
+        throw err;
+      }
     }
 
     if (body.action === 'profile.update') {

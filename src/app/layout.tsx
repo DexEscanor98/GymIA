@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
-import { InstallAppButton } from '@/components/install-app-button';
 export const metadata: Metadata = {
   title: 'Gymia · Tu app de entrenamiento, rutinas y nutrición',
   description:
@@ -13,10 +12,7 @@ export const viewport: Viewport = { width: 'device-width', initialScale: 1, them
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es">
-      <body>
-        {children}
-        <InstallAppButton />
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
