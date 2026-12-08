@@ -5,7 +5,12 @@ import { db } from '@/lib/db';
 import { LandingPage } from '@/components/landing-page';
 
 export default async function Home() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const reqHeaders = await headers();
+  const cookieHeader = reqHeaders.get('cookie') || '';
+  if (!cookieHeader.includes('better-auth.')) {
+    return <LandingPage />;
+  }
+  const session = await auth.api.getSession({ headers: reqHeaders });
   if (!session) {
     return <LandingPage />;
   }
@@ -14,6 +19,8 @@ export default async function Home() {
       userId: session.user.id,
       active: true,
       role: { in: ['OWNER', 'RECEPTION', 'TRAINER'] },
+      user: { deletedAt: null },
+      tenant: { deletedAt: null },
     },
     select: { id: true },
   });

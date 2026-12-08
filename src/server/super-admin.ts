@@ -1,14 +1,14 @@
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { AppError, DAY_MS, ensure } from '@/lib/domain';
+import { AppError, DAY_MS, dayBounds, ensure, localDay } from '@/lib/domain';
 import { effectivePlan, personalPlusPricing, saasPlans } from '@/lib/saas-plans';
 import { billingCheckoutIsConfigured } from './legal-acceptance';
 
 const DEFAULT_SUPER_ADMIN_EMAILS = ['bytecservissoluciones@gmail.com'];
-export const TRASH_RETENTION_DAYS = 30;
+const TRASH_RETENTION_DAYS = 30;
 
-export function getSuperAdminEmailList(): string[] {
+function getSuperAdminEmailList(): string[] {
   const raw = process.env.SUPER_ADMIN_EMAILS?.trim();
   const parsed = raw
     ? raw
@@ -97,6 +97,8 @@ export async function permanentlyDeleteTenant(tenantId: string) {
 export async function permanentlyDeleteUser(userId: string) {
   await db.$transaction(async (tx) => {
     await tx.member.updateMany({ where: { userId }, data: { userId: null } });
+    await tx.member.updateMany({ where: { trainerId: userId }, data: { trainerId: null } });
+    await tx.groupClass.updateMany({ where: { trainerId: userId }, data: { trainerId: null } });
     await tx.staffAttendance.deleteMany({ where: { userId } });
     await tx.appNotification.deleteMany({ where: { userId } });
     await tx.access.deleteMany({ where: { userId } });
@@ -131,8 +133,10 @@ export async function purgeExpiredTrash(now = new Date()) {
 
 export async function loadSuperAdminDashboard() {
   const now = new Date();
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
+  const { start: startOfToday } = dayBounds(
+    localDay(now, 'America/Mexico_City'),
+    'America/Mexico_City',
+  );
   const last30Days = new Date(now.getTime() - 30 * DAY_MS);
 
   const [
@@ -229,7 +233,7 @@ export async function loadSuperAdminDashboard() {
           },
         },
         accesses: {
-          where: { active: true },
+          where: { active: true, tenant: { deletedAt: null } },
           select: {
             id: true,
             role: true,
@@ -293,7 +297,11 @@ export async function loadSuperAdminDashboard() {
       take: 40,
     }),
     db.sale.aggregate({
-      where: { createdAt: { gte: last30Days }, cancelledAt: null },
+      where: {
+        createdAt: { gte: last30Days },
+        cancelledAt: null,
+        shift: { tenant: { deletedAt: null } },
+      },
       _sum: { totalCents: true },
       _count: { _all: true },
     }),

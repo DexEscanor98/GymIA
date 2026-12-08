@@ -16,6 +16,8 @@ export default async function GymPortalPage() {
       userId: session.user.id,
       active: true,
       role: { in: ['OWNER', 'RECEPTION', 'TRAINER'] },
+      user: { deletedAt: null },
+      tenant: { deletedAt: null },
     },
     include: { tenant: { select: { timezone: true } } },
     orderBy: { id: 'asc' },

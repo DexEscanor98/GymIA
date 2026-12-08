@@ -22,27 +22,32 @@ const exerciseSchema = z.object({
 async function ownedProfile() {
   const session = await auth.api.getSession({ headers: await headers() });
   ensure(session, 'Inicia sesión para continuar.', 401);
-  const user = await db.user.findUniqueOrThrow({
-    where: { id: session.user.id },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      phoneNumber: true,
-      publicId: true,
-      username: true,
-      usernameChanges: true,
-      image: true,
-      emailVerified: true,
-      phoneNumberVerified: true,
-      createdAt: true,
-    },
-  });
-  const profile = await db.athleteProfile.upsert({
-    where: { userId: session.user.id },
-    create: { userId: session.user.id, publicId: user.publicId },
-    update: {},
-  });
+  const [user, existingProfile] = await Promise.all([
+    db.user.findUniqueOrThrow({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phoneNumber: true,
+        publicId: true,
+        username: true,
+        usernameChanges: true,
+        image: true,
+        emailVerified: true,
+        phoneNumberVerified: true,
+        createdAt: true,
+      },
+    }),
+    db.athleteProfile.findUnique({ where: { userId: session.user.id } }),
+  ]);
+  const profile =
+    existingProfile ??
+    (await db.athleteProfile.upsert({
+      where: { userId: session.user.id },
+      create: { userId: session.user.id, publicId: user.publicId },
+      update: {},
+    }));
   return { session, user, profile };
 }
 

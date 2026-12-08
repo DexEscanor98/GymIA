@@ -4,7 +4,7 @@ import { sealUrlToken } from '@/lib/url-hash';
 import { audit, transaction } from './common';
 import type { Context } from './context';
 export const MAX_LOGO_INPUT = 5 * 1024 * 1024;
-export const MAX_LOGO_STORED = 256 * 1024;
+const MAX_LOGO_STORED = 256 * 1024;
 export async function optimizeLogo(input: Buffer) {
   ensure(
     input.length > 0 && input.length <= MAX_LOGO_INPUT,

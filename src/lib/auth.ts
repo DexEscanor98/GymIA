@@ -12,6 +12,12 @@ const escapeHtml = (value: string) =>
 export const auth = betterAuth({
   database: prismaAdapter(db, { provider: 'postgresql' }),
   baseURL: process.env.BETTER_AUTH_URL || 'http://localhost:3000',
+  session: {
+    cookieCache: {
+      enabled: true,
+      maxAge: 5 * 60,
+    },
+  },
   // Keep sign-in available so legacy accounts can reach the verification screen.
   // Product APIs and onboarding accept either verified email or verified phone.
   emailAndPassword: {

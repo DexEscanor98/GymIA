@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
@@ -23,8 +22,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { WorkspaceData } from '@/lib/workspace-types';
-import { QrScanner } from './qr-scanner';
+import dynamic from 'next/dynamic';
+import type { KioskData } from '@/server/kiosk';
+
+const QrScanner = dynamic(() => import('./qr-scanner').then((m) => m.QrScanner), {
+  ssr: false,
+});
 
 type KioskOutcome = {
   ok: boolean;
@@ -38,6 +41,7 @@ type KioskOutcome = {
     | 'NO_OPEN_VISIT'
     | 'WRONG_BRANCH';
   direction?: 'ENTER' | 'EXIT';
+  branchOccupancy?: number;
   memberName?: string;
   accessCode?: string | null;
   avatarUrl?: string | null;
@@ -93,9 +97,9 @@ function playTone(kind: 'ok' | 'warn' | 'deny') {
   }
 }
 
-export function KioskScreen() {
-  const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
-  const [branchId, setBranchId] = useState('');
+export function KioskScreen({ initialData }: { initialData: KioskData }) {
+  const [kiosk, setKiosk] = useState<KioskData>(initialData);
+  const [branchId, setBranchId] = useState(initialData.branches[0]?.id || '');
   const [code, setCode] = useState('');
   const [mode, setMode] = useState<'AUTO' | 'ENTER' | 'EXIT'>('AUTO');
   const [soundOn, setSoundOn] = useState(true);
@@ -135,38 +139,16 @@ export function KioskScreen() {
     [],
   );
 
-  const lockStorageKey = workspace ? `gymia_kiosk_pin_${workspace.tenant.id}` : '';
+  const lockStorageKey = `gymia_kiosk_pin_${kiosk.tenant.id}`;
 
-  const loadWorkspace = useCallback(async () => {
-    const res = await fetch('/api/workspace', { cache: 'no-store' });
-    const data = await res.json();
-    if (res.status === 401) {
-      window.location.assign('/login');
-      return;
-    }
-    if (!res.ok) {
-      setError(data.error || 'No se pudo cargar el kiosco.');
-      return;
-    }
-    if (!['OWNER', 'RECEPTION'].includes(data.context.role)) {
-      setError('El modo kiosco solo está disponible para cuentas de dueño o recepción.');
-      return;
-    }
-    setWorkspace(data);
-    setBranchId((old) =>
-      data.branches.some((b: { id: string }) => b.id === old) ? old : data.branches[0]?.id || '',
-    );
+  useEffect(() => {
     try {
-      const savedHash = localStorage.getItem(`gymia_kiosk_pin_${data.tenant.id}`);
+      const savedHash = localStorage.getItem(lockStorageKey);
       if (savedHash) setLocked(true);
     } catch {
       // Ignore storage access errors
     }
-  }, []);
-
-  useEffect(() => {
-    void loadWorkspace();
-  }, [loadWorkspace]);
+  }, [lockStorageKey]);
 
   useEffect(() => {
     const tick = () =>
@@ -204,7 +186,7 @@ export function KioskScreen() {
     focusInput();
     window.addEventListener('click', focusInput);
     return () => window.removeEventListener('click', focusInput);
-  }, [workspace, pinModal, showQr, result]);
+  }, [pinModal, showQr, result]);
 
   const dismissResult = useCallback(() => {
     if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
@@ -230,7 +212,7 @@ export function KioskScreen() {
   const submitCode = useCallback(
     async (rawCode: string) => {
       const clean = rawCode.trim();
-      if (!clean || !workspace || !branchId || busy) return;
+      if (!clean || !branchId || busy) return;
       setBusy(true);
       setError('');
       setSensorNotice('');
@@ -241,7 +223,7 @@ export function KioskScreen() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-tenant-id': workspace.tenant.id,
+            'x-tenant-id': kiosk.tenant.id,
           },
           body: JSON.stringify({
             action: 'visit.kiosk',
@@ -262,6 +244,21 @@ export function KioskScreen() {
         setRecentLog((prev) => [entry, ...prev].slice(0, 6));
         setCode('');
 
+        if (entry.ok && typeof entry.branchOccupancy === 'number') {
+          const nextCount = entry.branchOccupancy;
+          setKiosk((prev) => {
+            const exists = prev.occupancy.some((o) => o.branchId === branchId);
+            return {
+              ...prev,
+              occupancy: exists
+                ? prev.occupancy.map((o) =>
+                    o.branchId === branchId ? { ...o, count: nextCount } : o,
+                  )
+                : [...prev.occupancy, { branchId, count: nextCount }],
+            };
+          });
+        }
+
         if (entry.ok && holidaySnowEnabled) {
           setSnowBurstKey((k) => k + 1);
         }
@@ -271,8 +268,6 @@ export function KioskScreen() {
           else if (entry.ok) playTone('ok');
           else playTone('deny');
         }
-
-        if (entry.ok) void loadWorkspace();
 
         const autoCloseMs = entry.warning ? 8000 : 5800;
         resetTimerRef.current = setTimeout(() => {
@@ -290,7 +285,7 @@ export function KioskScreen() {
         }, 50);
       }
     },
-    [workspace, branchId, busy, mode, holidaySnowEnabled, soundOn, loadWorkspace, pinModal, showQr],
+    [kiosk.tenant.id, branchId, busy, mode, holidaySnowEnabled, soundOn, pinModal, showQr],
   );
 
   const handleQrScan = useCallback(
@@ -358,7 +353,7 @@ export function KioskScreen() {
         setPinError('Los PIN no coinciden.');
         return;
       }
-      const hashed = await sha256Hex(`${workspace?.tenant.id}:${pinInput}`);
+      const hashed = await sha256Hex(`${kiosk.tenant.id}:${pinInput}`);
       try {
         localStorage.setItem(lockStorageKey, hashed);
       } catch {
@@ -371,7 +366,7 @@ export function KioskScreen() {
       return;
     }
     if (pinModal === 'unlock') {
-      const hashed = await sha256Hex(`${workspace?.tenant.id}:${pinInput}`);
+      const hashed = await sha256Hex(`${kiosk.tenant.id}:${pinInput}`);
       const stored = localStorage.getItem(lockStorageKey);
       if (stored && stored !== hashed) {
         setPinError('PIN incorrecto. Intenta de nuevo.');
@@ -388,32 +383,7 @@ export function KioskScreen() {
     }
   };
 
-  if (error && !workspace) {
-    return (
-      <main className="kiosk-shell">
-        <div className="kiosk-card">
-          <h1>Kiosco de acceso</h1>
-          <p className="form-error">{error}</p>
-          <Link className="button primary" href="/">
-            <ArrowLeft size={17} /> Volver
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
-  if (!workspace) {
-    return (
-      <main className="kiosk-shell">
-        <div className="kiosk-card">
-          <Activity size={34} />
-          <h2>Preparando kiosco de acceso…</h2>
-        </div>
-      </main>
-    );
-  }
-
-  const occupancy = workspace.occupancy.find((o) => o.branchId === branchId)?._count._all || 0;
+  const occupancy = kiosk.occupancy.find((o) => o.branchId === branchId)?.count || 0;
   const tone = !result
     ? 'idle'
     : result.outcome === 'ENTER_WARNING'
@@ -427,7 +397,7 @@ export function KioskScreen() {
   return (
     <main
       className={`kiosk-shell tone-${tone}`}
-      style={{ '--accent': workspace.tenant.color } as React.CSSProperties}
+      style={{ '--accent': kiosk.tenant.color } as React.CSSProperties}
     >
       {/* Seasonal Christmas Snowfall Overlay on Check-in */}
       {holidaySnowEnabled && snowBurstKey > 0 && result?.ok && (
@@ -452,15 +422,15 @@ export function KioskScreen() {
 
       <header className="kiosk-top">
         <div className="kiosk-brand">
-          {workspace.tenant.logoUrl ? (
-            <img src={workspace.tenant.logoUrl} alt="" className="kiosk-logo" />
+          {kiosk.tenant.logoUrl ? (
+            <img src={kiosk.tenant.logoUrl} alt="" className="kiosk-logo" />
           ) : (
             <span className="kiosk-logo-fallback">
               <Dumbbell size={22} />
             </span>
           )}
           <div>
-            <strong>{workspace.tenant.name}</strong>
+            <strong>{kiosk.tenant.name}</strong>
             <small>
               {locked
                 ? 'Modo Kiosco bloqueado · Registro de entradas y salidas'
@@ -475,13 +445,13 @@ export function KioskScreen() {
           </span>
           <span className="kiosk-clock">{clock}</span>
 
-          {!locked && workspace.branches.length > 1 && (
+          {!locked && kiosk.branches.length > 1 && (
             <select
               aria-label="Sucursal"
               value={branchId}
               onChange={(e) => setBranchId(e.target.value)}
             >
-              {workspace.branches.map((b) => (
+              {kiosk.branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
                 </option>

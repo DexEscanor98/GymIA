@@ -12,6 +12,11 @@ import {
   requireSuperAdmin,
 } from '@/server/super-admin';
 
+async function okWithDashboard(message: string) {
+  const dashboard = await loadSuperAdminDashboard();
+  return json({ ok: true, message, dashboard });
+}
+
 export async function GET() {
   try {
     await requireSuperAdmin();
@@ -27,7 +32,7 @@ export async function POST(request: Request) {
     const admin = await requireSuperAdmin();
     const body = (await readBody(request)) as { action?: string; [key: string]: unknown };
 
-    // ==================== GYMS: EDIT / PLAN / TRASH / RESTORE / PURGE ====================
+    // ==================== GYMS: EDIT / TRASH / RESTORE / PURGE ====================
     if (body.action === 'gym.edit') {
       const d = z
         .object({
@@ -37,7 +42,10 @@ export async function POST(request: Request) {
             .string()
             .trim()
             .toLowerCase()
-            .regex(/^[a-z0-9][a-z0-9-]{2,39}$/, 'El slug solo permite letras minúsculas, números y guiones.'),
+            .regex(
+              /^[a-z0-9][a-z0-9-]{2,39}$/,
+              'El slug solo permite letras minúsculas, números y guiones (3 a 40 caracteres).',
+            ),
           color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
           timezone: z.string().trim().min(3).max(80),
           capacity: z.coerce.number().int().min(1).max(100000),
@@ -100,50 +108,7 @@ export async function POST(request: Request) {
         });
       });
 
-      return json({ ok: true, message: `Gimnasio "${d.name}" actualizado.` });
-    }
-
-    if (body.action === 'gym.setPlan') {
-      const d = z
-        .object({
-          tenantId: z.string().min(1),
-          saasPlan: z.enum(['FREE', 'LITE', 'BASIC', 'STANDARD', 'PREMIUM']),
-          days: z.coerce.number().int().min(0).max(3650).nullable().optional(),
-        })
-        .parse(body);
-
-      const tenant = await db.tenant.findUnique({ where: { id: d.tenantId } });
-      ensure(tenant, 'Gimnasio no encontrado.', 404);
-
-      const expiresAt =
-        d.saasPlan === 'FREE'
-          ? null
-          : d.days && d.days > 0
-            ? new Date(Date.now() + d.days * DAY_MS)
-            : null;
-
-      await db.$transaction(async (tx) => {
-        await tx.tenant.update({
-          where: { id: tenant.id },
-          data: { saasPlan: d.saasPlan, subscriptionExpiresAt: expiresAt },
-        });
-        await tx.auditLog.create({
-          data: {
-            tenantId: tenant.id,
-            actorId: admin.id,
-            action: 'superadmin.gym.setPlan',
-            entityId: tenant.id,
-            details: {
-              fromPlan: tenant.saasPlan,
-              toPlan: d.saasPlan,
-              expiresAt: expiresAt?.toISOString() ?? null,
-              byEmail: admin.email,
-            },
-          },
-        });
-      });
-
-      return json({ ok: true, message: `Plan de ${tenant.name} actualizado a ${d.saasPlan}.` });
+      return okWithDashboard(`Gimnasio "${d.name}" actualizado.`);
     }
 
     if (body.action === 'gym.trash') {
@@ -177,10 +142,9 @@ export async function POST(request: Request) {
         });
       });
 
-      return json({
-        ok: true,
-        message: `"${tenant.name}" fue enviado a la Papelera (se conservará 30 días antes de eliminarse).`,
-      });
+      return okWithDashboard(
+        `"${tenant.name}" fue enviado a la Papelera (se conservará 30 días antes de eliminarse).`,
+      );
     }
 
     if (body.action === 'gym.restore') {
@@ -208,29 +172,34 @@ export async function POST(request: Request) {
         });
       });
 
-      return json({ ok: true, message: `"${tenant.name}" fue restaurado desde la Papelera.` });
+      return okWithDashboard(`"${tenant.name}" fue restaurado desde la Papelera.`);
     }
 
     if (body.action === 'gym.purge') {
       const d = z.object({ tenantId: z.string().min(1) }).parse(body);
       const tenant = await db.tenant.findUnique({ where: { id: d.tenantId } });
       ensure(tenant, 'Gimnasio no encontrado.', 404);
-      ensure(tenant.deletedAt, 'Primero envía el gimnasio a la Papelera antes de eliminarlo definitivamente.', 400);
+      ensure(
+        tenant.deletedAt,
+        'Primero envía el gimnasio a la Papelera antes de eliminarlo definitivamente.',
+        400,
+      );
       await permanentlyDeleteTenant(tenant.id);
-      return json({ ok: true, message: `Gimnasio "${tenant.name}" eliminado permanentemente.` });
+      return okWithDashboard(`Gimnasio "${tenant.name}" eliminado permanentemente.`);
     }
 
-    // ==================== USERS: EDIT / PLUS / ROLE / TRASH / RESTORE / PURGE ====================
+    // ==================== USERS: EDIT / VERIFY / TRASH / RESTORE / PURGE ====================
     if (body.action === 'user.edit') {
       const d = z
         .object({
           userId: z.string().min(1),
           name: z.string().trim().min(2).max(100),
-          email: z.string().trim().email().toLowerCase(),
+          email: z.string().trim().email('Ingresa un correo electrónico válido.').toLowerCase(),
           username: z.string().trim().max(30).optional().default(''),
           phoneNumber: z.string().trim().max(30).optional().default(''),
           emailVerified: z.boolean(),
           personalPlan: z.enum(['FREE', 'COACH']),
+          plusExpiresMode: z.enum(['KEEP', 'DAYS']).optional().default('KEEP'),
           plusDays: z.coerce.number().int().min(1).max(3650).optional().default(30),
           isSuperAdmin: z.boolean(),
         })
@@ -241,14 +210,16 @@ export async function POST(request: Request) {
         select: { id: true, publicId: true, email: true, username: true, isSuperAdmin: true },
       });
       ensure(target, 'Usuario no encontrado.', 404);
-      ensure(
-        target.id !== admin.id || d.isSuperAdmin,
-        'No puedes quitarte tu propio permiso de Super Admin.',
-        400,
-      );
+
+      const isSelf = target.id === admin.id;
+      // Preserve self Super Admin DB flag so env-based Super Admins can edit their own profile seamlessly
+      const nextSuperAdmin = isSelf ? target.isSuperAdmin : d.isSuperAdmin;
 
       if (d.email !== target.email) {
-        const dupEmail = await db.user.findUnique({ where: { email: d.email }, select: { id: true } });
+        const dupEmail = await db.user.findUnique({
+          where: { email: d.email },
+          select: { id: true },
+        });
         ensure(!dupEmail, 'Ese correo ya está registrado por otro usuario.', 409);
       }
 
@@ -268,7 +239,8 @@ export async function POST(request: Request) {
         }
       }
 
-      const periodEnd = new Date(Date.now() + d.plusDays * DAY_MS);
+      const now = new Date();
+      const periodEnd = new Date(now.getTime() + d.plusDays * DAY_MS);
 
       await db.$transaction(async (tx) => {
         await tx.user.update({
@@ -280,7 +252,7 @@ export async function POST(request: Request) {
             phoneNumber: d.phoneNumber || null,
             emailVerified: d.emailVerified,
             ...(d.emailVerified ? { gymAccessPendingVerification: false } : {}),
-            isSuperAdmin: d.isSuperAdmin,
+            isSuperAdmin: nextSuperAdmin,
           },
         });
 
@@ -292,9 +264,18 @@ export async function POST(request: Request) {
 
         if (d.personalPlan === 'COACH') {
           const existingActive = await tx.athleteSubscription.findFirst({
-            where: { profileId: profile.id, status: 'ACTIVE', currentPeriodEnd: { gt: new Date() } },
+            where: { profileId: profile.id, status: 'ACTIVE', currentPeriodEnd: { gt: now } },
+            orderBy: { createdAt: 'desc' },
           });
-          if (!existingActive) {
+          if (existingActive && d.plusExpiresMode === 'DAYS') {
+            await tx.athleteSubscription.update({
+              where: { id: existingActive.id },
+              data: {
+                currentPeriodEnd: periodEnd,
+                billingInterval: d.plusDays >= 360 ? 'ANNUAL' : 'MONTHLY',
+              },
+            });
+          } else if (!existingActive) {
             await tx.athleteSubscription.create({
               data: {
                 profileId: profile.id,
@@ -309,68 +290,12 @@ export async function POST(request: Request) {
         } else {
           await tx.athleteSubscription.updateMany({
             where: { profileId: profile.id, status: { in: ['ACTIVE', 'PENDING'] } },
-            data: { status: 'CANCELLED', currentPeriodEnd: new Date() },
+            data: { status: 'CANCELLED', currentPeriodEnd: now },
           });
         }
       });
 
-      return json({ ok: true, message: `Usuario "${d.name}" actualizado correctamente.` });
-    }
-
-    if (body.action === 'user.setPlus') {
-      const d = z
-        .object({
-          userId: z.string().min(1),
-          personalPlan: z.enum(['FREE', 'COACH']),
-          days: z.coerce.number().int().min(1).max(3650).optional().default(30),
-        })
-        .parse(body);
-
-      const targetUser = await db.user.findUnique({
-        where: { id: d.userId },
-        select: { id: true, name: true, publicId: true },
-      });
-      ensure(targetUser, 'Usuario no encontrado.', 404);
-
-      const profile = await db.athleteProfile.upsert({
-        where: { userId: targetUser.id },
-        create: { userId: targetUser.id, publicId: targetUser.publicId },
-        update: {},
-      });
-
-      const periodEnd = new Date(Date.now() + d.days * DAY_MS);
-
-      await db.$transaction(async (tx) => {
-        await tx.athleteProfile.update({
-          where: { id: profile.id },
-          data: { personalPlan: d.personalPlan },
-        });
-        if (d.personalPlan === 'COACH') {
-          await tx.athleteSubscription.create({
-            data: {
-              profileId: profile.id,
-              status: 'ACTIVE',
-              billingInterval: d.days >= 360 ? 'ANNUAL' : 'MONTHLY',
-              amountCents: 0,
-              externalReference: `superadmin-grant-${randomUUID()}`,
-              currentPeriodEnd: periodEnd,
-            },
-          });
-        } else {
-          await tx.athleteSubscription.updateMany({
-            where: { profileId: profile.id, status: { in: ['ACTIVE', 'PENDING'] } },
-            data: { status: 'CANCELLED', currentPeriodEnd: new Date() },
-          });
-        }
-      });
-
-      return json({
-        ok: true,
-        message:
-          d.personalPlan === 'COACH'
-            ? `Gymia Plus activado para ${targetUser.name} por ${d.days} días.`
-            : `Gymia Plus desactivado para ${targetUser.name}.`,
-      });
+      return okWithDashboard(`Usuario "${d.name}" actualizado correctamente.`);
     }
 
     if (body.action === 'user.verifyEmail') {
@@ -380,29 +305,7 @@ export async function POST(request: Request) {
         data: { emailVerified: true, gymAccessPendingVerification: false },
         select: { name: true },
       });
-      return json({ ok: true, message: `Correo verificado manualmente para ${updated.name}.` });
-    }
-
-    if (body.action === 'user.toggleSuperAdmin') {
-      const d = z
-        .object({ userId: z.string().min(1), isSuperAdmin: z.boolean() })
-        .parse(body);
-      ensure(
-        d.userId !== admin.id || d.isSuperAdmin,
-        'No puedes quitarte tu propio permiso de Super Admin.',
-        400,
-      );
-      const updated = await db.user.update({
-        where: { id: d.userId },
-        data: { isSuperAdmin: d.isSuperAdmin },
-        select: { name: true, isSuperAdmin: true },
-      });
-      return json({
-        ok: true,
-        message: updated.isSuperAdmin
-          ? `${updated.name} ahora tiene permiso de Super Admin.`
-          : `Se revocó el permiso de Super Admin a ${updated.name}.`,
-      });
+      return okWithDashboard(`Correo verificado manualmente para ${updated.name}.`);
     }
 
     if (body.action === 'user.trash') {
@@ -428,15 +331,13 @@ export async function POST(request: Request) {
             deletedReason: d.reason || 'Enviado a papelera por Super Admin',
           },
         });
-        // Close active sessions immediately & suspend gym accesses
         await tx.session.deleteMany({ where: { userId: target.id } });
         await tx.access.updateMany({ where: { userId: target.id }, data: { active: false } });
       });
 
-      return json({
-        ok: true,
-        message: `"${target.name}" fue enviado a la Papelera (30 días antes de eliminación definitiva).`,
-      });
+      return okWithDashboard(
+        `"${target.name}" fue enviado a la Papelera (30 días antes de eliminación definitiva).`,
+      );
     }
 
     if (body.action === 'user.restore') {
@@ -458,7 +359,7 @@ export async function POST(request: Request) {
         });
       });
 
-      return json({ ok: true, message: `"${target.name}" fue restaurado desde la Papelera.` });
+      return okWithDashboard(`"${target.name}" fue restaurado desde la Papelera.`);
     }
 
     if (body.action === 'user.purge') {
@@ -469,20 +370,22 @@ export async function POST(request: Request) {
         select: { id: true, name: true, deletedAt: true },
       });
       ensure(target, 'Usuario no encontrado.', 404);
-      ensure(target.deletedAt, 'Primero envía el usuario a la Papelera antes de eliminarlo definitivamente.', 400);
+      ensure(
+        target.deletedAt,
+        'Primero envía el usuario a la Papelera antes de eliminarlo definitivamente.',
+        400,
+      );
       await permanentlyDeleteUser(target.id);
-      return json({ ok: true, message: `Usuario "${target.name}" eliminado permanentemente.` });
+      return okWithDashboard(`Usuario "${target.name}" eliminado permanentemente.`);
     }
 
     if (body.action === 'trash.purgeExpired') {
       const res = await purgeExpiredTrash();
-      return json({
-        ok: true,
-        message:
-          res.purgedGyms + res.purgedUsers > 0
-            ? `Limpieza completada: ${res.purgedGyms} gimnasio(s) y ${res.purgedUsers} usuario(s) vencidos eliminados.`
-            : 'No había elementos con más de 30 días en la Papelera.',
-      });
+      return okWithDashboard(
+        res.purgedGyms + res.purgedUsers > 0
+          ? `Limpieza completada: ${res.purgedGyms} gimnasio(s) y ${res.purgedUsers} usuario(s) vencidos eliminados.`
+          : 'No había elementos con más de 30 días en la Papelera.',
+      );
     }
 
     // ==================== ROLES, SUBSCRIPTIONS, ANNOUNCEMENTS & LEADS ====================
@@ -494,7 +397,46 @@ export async function POST(request: Request) {
         })
         .parse(body);
       await db.access.update({ where: { id: d.accessId }, data: { role: d.role } });
-      return json({ ok: true, message: 'Rol actualizado correctamente.' });
+      return okWithDashboard('Rol actualizado correctamente.');
+    }
+
+    if (body.action === 'access.add') {
+      const d = z
+        .object({
+          userId: z.string().min(1),
+          tenantId: z.string().min(1),
+          role: z.enum(['OWNER', 'RECEPTION', 'TRAINER', 'CLIENT']),
+        })
+        .parse(body);
+      const [user, tenant] = await Promise.all([
+        db.user.findFirst({ where: { id: d.userId, deletedAt: null }, select: { id: true, name: true } }),
+        db.tenant.findFirst({ where: { id: d.tenantId, deletedAt: null }, select: { id: true, name: true } }),
+      ]);
+      ensure(user, 'Usuario no encontrado.', 404);
+      ensure(tenant, 'Gimnasio no encontrado.', 404);
+
+      await db.access.upsert({
+        where: { tenantId_userId: { tenantId: tenant.id, userId: user.id } },
+        create: { tenantId: tenant.id, userId: user.id, role: d.role, active: true },
+        update: { role: d.role, active: true },
+      });
+      return okWithDashboard(`Acceso asignado a ${user.name} en "${tenant.name}".`);
+    }
+
+    if (body.action === 'access.remove') {
+      const d = z.object({ accessId: z.string().min(1) }).parse(body);
+      const existing = await db.access.findUnique({
+        where: { id: d.accessId },
+        include: {
+          user: { select: { name: true } },
+          tenant: { select: { name: true } },
+        },
+      });
+      ensure(existing, 'Acceso no encontrado.', 404);
+      await db.access.delete({ where: { id: existing.id } });
+      return okWithDashboard(
+        `Se retiró el acceso de ${existing.user.name} en "${existing.tenant.name}".`,
+      );
     }
 
     if (body.action === 'subscription.update') {
@@ -505,30 +447,58 @@ export async function POST(request: Request) {
           status: z.enum(['ACTIVE', 'PAUSED', 'PAST_DUE', 'CANCELLED']),
         })
         .parse(body);
+      const now = new Date();
       if (d.kind === 'SAAS') {
-        const sub = await db.saasSubscription.update({
-          where: { id: d.id },
-          data: { status: d.status },
-        });
-        if (d.status === 'CANCELLED') {
-          await db.tenant.update({
-            where: { id: sub.tenantId },
-            data: { saasPlan: 'FREE', subscriptionExpiresAt: null },
+        await db.$transaction(async (tx) => {
+          const sub = await tx.saasSubscription.findUnique({ where: { id: d.id } });
+          ensure(sub, 'Suscripción SaaS no encontrada.', 404);
+          const nextPeriodEnd =
+            d.status === 'ACTIVE' && (!sub.currentPeriodEnd || sub.currentPeriodEnd <= now)
+              ? new Date(now.getTime() + (sub.billingInterval === 'ANNUAL' ? 365 : 30) * DAY_MS)
+              : sub.currentPeriodEnd;
+          await tx.saasSubscription.update({
+            where: { id: sub.id },
+            data: { status: d.status, currentPeriodEnd: nextPeriodEnd },
           });
-        }
+          if (d.status === 'CANCELLED') {
+            await tx.tenant.update({
+              where: { id: sub.tenantId },
+              data: { saasPlan: 'FREE', subscriptionExpiresAt: null },
+            });
+          } else if (d.status === 'ACTIVE') {
+            await tx.tenant.update({
+              where: { id: sub.tenantId },
+              data: { saasPlan: sub.plan, subscriptionExpiresAt: nextPeriodEnd },
+            });
+          }
+        });
       } else {
-        const sub = await db.athleteSubscription.update({
-          where: { id: d.id },
-          data: { status: d.status === 'PAUSED' ? 'PAST_DUE' : d.status },
-        });
-        if (d.status === 'CANCELLED') {
-          await db.athleteProfile.update({
-            where: { id: sub.profileId },
-            data: { personalPlan: 'FREE' },
+        await db.$transaction(async (tx) => {
+          const sub = await tx.athleteSubscription.findUnique({ where: { id: d.id } });
+          ensure(sub, 'Suscripción Gymia Plus no encontrada.', 404);
+          const mappedStatus = d.status === 'PAUSED' ? 'PAST_DUE' : d.status;
+          const nextPeriodEnd =
+            mappedStatus === 'ACTIVE' && (!sub.currentPeriodEnd || sub.currentPeriodEnd <= now)
+              ? new Date(now.getTime() + (sub.billingInterval === 'ANNUAL' ? 365 : 30) * DAY_MS)
+              : sub.currentPeriodEnd;
+          await tx.athleteSubscription.update({
+            where: { id: sub.id },
+            data: { status: mappedStatus, currentPeriodEnd: nextPeriodEnd },
           });
-        }
+          if (mappedStatus === 'CANCELLED') {
+            await tx.athleteProfile.update({
+              where: { id: sub.profileId },
+              data: { personalPlan: 'FREE' },
+            });
+          } else if (mappedStatus === 'ACTIVE') {
+            await tx.athleteProfile.update({
+              where: { id: sub.profileId },
+              data: { personalPlan: 'COACH' },
+            });
+          }
+        });
       }
-      return json({ ok: true, message: 'Suscripción actualizada.' });
+      return okWithDashboard('Suscripción actualizada y sincronizada.');
     }
 
     if (body.action === 'announcement.send') {
@@ -542,7 +512,12 @@ export async function POST(request: Request) {
       const batchKey = randomUUID().slice(0, 8);
       if (d.audience === 'OWNERS') {
         const owners = await db.access.findMany({
-          where: { role: 'OWNER', active: true, tenant: { deletedAt: null }, user: { deletedAt: null } },
+          where: {
+            role: 'OWNER',
+            active: true,
+            tenant: { deletedAt: null },
+            user: { deletedAt: null },
+          },
           select: { userId: true, tenantId: true },
         });
         if (owners.length) {
@@ -557,10 +532,7 @@ export async function POST(request: Request) {
             skipDuplicates: true,
           });
         }
-        return json({
-          ok: true,
-          message: `Aviso enviado a ${owners.length} dueño(s) de gimnasio.`,
-        });
+        return okWithDashboard(`Aviso enviado a ${owners.length} dueño(s) de gimnasio.`);
       }
 
       const activeUsers = await db.user.findMany({
@@ -580,7 +552,7 @@ export async function POST(request: Request) {
           skipDuplicates: true,
         });
       }
-      return json({ ok: true, message: `Aviso enviado a ${activeUsers.length} usuario(s).` });
+      return okWithDashboard(`Aviso enviado a ${activeUsers.length} usuario(s).`);
     }
 
     if (body.action === 'nutritionist.setStatus') {
@@ -588,7 +560,7 @@ export async function POST(request: Request) {
         .object({ id: z.string().min(1), status: z.enum(['PENDING', 'CONTACTED', 'CLOSED']) })
         .parse(body);
       await db.nutritionistRequest.update({ where: { id: d.id }, data: { status: d.status } });
-      return json({ ok: true, message: 'Estado de solicitud actualizado.' });
+      return okWithDashboard('Estado de solicitud actualizado.');
     }
 
     return json({ error: 'Acción no reconocida.' }, 404);

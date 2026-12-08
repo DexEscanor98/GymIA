@@ -9,9 +9,9 @@ import {
   syncOfflineSales,
 } from '@/lib/offline-storage';
 import type { OfflineSnapshot, QueuedOfflineSale } from '@/lib/offline-storage';
+import { formatMxn } from '@/lib/format';
 
-const mxn = (cents: number) =>
-  new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(cents / 100);
+const mxn = (cents: number) => formatMxn(cents, { decimals: true });
 
 export function OfflineSalesDesk({ snapshot }: { snapshot: OfflineSnapshot }) {
   const [queue, setQueue] = useState<QueuedOfflineSale[]>([]);

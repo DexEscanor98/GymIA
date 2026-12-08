@@ -449,7 +449,12 @@ export async function members(c: Context, action: string, input: unknown) {
           };
         }
         await tx.visit.update({ where: { id: openVisit.id }, data: { exitedAt: now } });
-        await audit(tx, c, 'visit.exit', openVisit.id, { memberId: member.id, kiosk: true });
+        const [, branchOccupancy] = await Promise.all([
+          audit(tx, c, 'visit.exit', openVisit.id, { memberId: member.id, kiosk: true }),
+          tx.visit.count({
+            where: { tenantId: c.tenantId, branchId: d.branchId, exitedAt: null },
+          }),
+        ]);
         const durationMinutes = Math.max(
           1,
           Math.round((now.getTime() - openVisit.enteredAt.getTime()) / 60_000),
@@ -458,6 +463,7 @@ export async function members(c: Context, action: string, input: unknown) {
           ok: true,
           outcome: 'EXIT_OK',
           direction: 'EXIT',
+          branchOccupancy,
           memberName: member.name,
           accessCode: member.accessCode,
           avatarUrl,
@@ -494,7 +500,12 @@ export async function members(c: Context, action: string, input: unknown) {
             actorId: c.userId,
           },
         });
-        await audit(tx, c, 'visit.enter', visit.id, { memberId: member.id, kiosk: true });
+        const [, branchOccupancy] = await Promise.all([
+          audit(tx, c, 'visit.enter', visit.id, { memberId: member.id, kiosk: true }),
+          tx.visit.count({
+            where: { tenantId: c.tenantId, branchId: d.branchId, exitedAt: null },
+          }),
+        ]);
         const daysLeft = membershipDaysLeft(activeMembership.endsAt, now);
         const expWarn = expiringWarning(daysLeft);
         const debtCents =
@@ -516,6 +527,7 @@ export async function members(c: Context, action: string, input: unknown) {
           ok: true,
           outcome: warning ? 'ENTER_WARNING' : 'ENTER_OK',
           direction: 'ENTER',
+          branchOccupancy,
           memberName: member.name,
           accessCode: member.accessCode,
           avatarUrl,

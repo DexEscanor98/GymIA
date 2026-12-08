@@ -4,20 +4,8 @@ import { db } from '@/lib/db';
 import { cashTotals, DAY_MS, dayBounds, localDay, membershipState } from '@/lib/domain';
 import type { Context } from './context';
 import { effectivePlan, planInfo } from '@/lib/saas-plans';
+
 export async function workspace(c: Context, reportDay?: string) {
-  const [tenantRecord, currentUser] = await Promise.all([
-    db.tenant.findUniqueOrThrow({ where: { id: c.tenantId } }),
-    db.user.findUniqueOrThrow({
-      where: { id: c.userId },
-      select: {
-        emailVerified: true,
-        phoneNumberVerified: true,
-        gymAccessPendingVerification: true,
-      },
-    }),
-  ]);
-  const activePlan = effectivePlan(tenantRecord.saasPlan, tenantRecord.subscriptionExpiresAt);
-  const features = { availability: planInfo(activePlan).paidFeatures };
   const staff = c.role === 'OWNER' || c.role === 'RECEPTION';
   const memberWhere = {
     tenantId: c.tenantId,
@@ -27,18 +15,28 @@ export async function workspace(c: Context, reportDay?: string) {
         ? { trainerId: c.userId }
         : {}),
   };
-  const memberRows = await db.member.findMany({
-    where: memberWhere,
-    include: { memberships: { orderBy: { endsAt: 'desc' } } },
-    orderBy: { createdAt: 'desc' },
-  });
-  const ids = memberRows.map((m) => m.id);
+
+  const now = new Date();
   const day =
-      reportDay && /^\d{4}-\d{2}-\d{2}$/.test(reportDay)
-        ? reportDay
-        : localDay(new Date(), c.timezone),
-    { start, end } = dayBounds(day, c.timezone);
+    reportDay && /^\d{4}-\d{2}-\d{2}$/.test(reportDay) ? reportDay : localDay(now, c.timezone);
+  const { start, end } = dayBounds(day, c.timezone);
+  const weekCutoff = new Date(now.getTime() - 7 * DAY_MS);
+
+  // For non-staff (CLIENT / TRAINER) we need memberIds first to scope visits/appointments/notifications.
+  // For staff (OWNER / RECEPTION) nothing depends on memberIds, so EVERYTHING executes in ONE parallel round-trip!
+  const preloadedNonStaffMembers = !staff
+    ? await db.member.findMany({
+        where: memberWhere,
+        include: { memberships: { orderBy: { endsAt: 'desc' } } },
+        orderBy: { createdAt: 'desc' },
+      })
+    : null;
+  const nonStaffIds = preloadedNonStaffMembers?.map((m) => m.id) ?? [];
+
   const [
+    tenantRecord,
+    currentUser,
+    staffMemberRows,
     branches,
     accesses,
     products,
@@ -58,7 +56,29 @@ export async function workspace(c: Context, reportDay?: string) {
     tenants,
     saasSubscriptions,
     groupClasses,
+    daySales,
+    dayRefunds,
+    weekSales,
+    weekRefunds,
+    weekMovements,
+    occupancy,
   ] = await Promise.all([
+    db.tenant.findUniqueOrThrow({ where: { id: c.tenantId } }),
+    db.user.findUniqueOrThrow({
+      where: { id: c.userId },
+      select: {
+        emailVerified: true,
+        phoneNumberVerified: true,
+        gymAccessPendingVerification: true,
+      },
+    }),
+    staff
+      ? db.member.findMany({
+          where: memberWhere,
+          include: { memberships: { orderBy: { endsAt: 'desc' } } },
+          orderBy: { createdAt: 'desc' },
+        })
+      : Promise.resolve(null),
     db.branch.findMany({ where: { tenantId: c.tenantId } }),
     db.access.findMany({
       where: {
@@ -80,7 +100,7 @@ export async function workspace(c: Context, reportDay?: string) {
         })
       : c.role === 'CLIENT'
         ? db.sale.findMany({
-            where: { tenantId: c.tenantId, memberId: { in: ids } },
+            where: { tenantId: c.tenantId, memberId: { in: nonStaffIds } },
             orderBy: { createdAt: 'desc' },
             take: 50,
           })
@@ -98,7 +118,7 @@ export async function workspace(c: Context, reportDay?: string) {
     db.visit.findMany({
       where: {
         tenantId: c.tenantId,
-        ...(!staff ? { memberId: { in: ids } } : {}),
+        ...(!staff ? { memberId: { in: nonStaffIds } } : {}),
         OR: [{ enteredAt: { gte: start, lte: end } }, { exitedAt: null }],
       },
       orderBy: { enteredAt: 'desc' },
@@ -115,7 +135,7 @@ export async function workspace(c: Context, reportDay?: string) {
     db.appointment.findMany({
       where: {
         tenantId: c.tenantId,
-        ...(!staff ? { memberId: { in: ids } } : {}),
+        ...(!staff ? { memberId: { in: nonStaffIds } } : {}),
         ...(c.role === 'TRAINER' ? { trainerId: c.userId } : {}),
       },
       orderBy: { startsAt: 'desc' },
@@ -130,7 +150,7 @@ export async function workspace(c: Context, reportDay?: string) {
     db.freezeRequest.findMany({
       where: {
         tenantId: c.tenantId,
-        ...(!staff ? { memberId: { in: ids } } : {}),
+        ...(!staff ? { memberId: { in: nonStaffIds } } : {}),
         status: 'PENDING',
       },
       orderBy: { createdAt: 'desc' },
@@ -142,9 +162,9 @@ export async function workspace(c: Context, reportDay?: string) {
           take: 100,
         })
       : [],
-    c.role === 'CLIENT' && features.availability
+    c.role === 'CLIENT'
       ? db.notification.findMany({
-          where: { tenantId: c.tenantId, memberId: { in: ids } },
+          where: { tenantId: c.tenantId, memberId: { in: nonStaffIds } },
           orderBy: { createdAt: 'desc' },
           take: 50,
         })
@@ -164,7 +184,7 @@ export async function workspace(c: Context, reportDay?: string) {
         })
       : [],
     db.access.findMany({
-      where: { userId: c.userId, active: true },
+      where: { userId: c.userId, active: true, tenant: { deletedAt: null } },
       include: { tenant: { select: { id: true, publicId: true, name: true } } },
     }),
     c.role === 'OWNER'
@@ -181,7 +201,7 @@ export async function workspace(c: Context, reportDay?: string) {
         cancelledAt: null,
         OR: [
           { recurrenceDays: { isEmpty: false } },
-          { startsAt: { gte: new Date(Date.now() - DAY_MS) } },
+          { startsAt: { gte: new Date(now.getTime() - DAY_MS) } },
         ],
       },
       include: {
@@ -194,10 +214,8 @@ export async function workspace(c: Context, reportDay?: string) {
       orderBy: [{ scheduleTime: 'asc' }, { startsAt: 'asc' }],
       take: 80,
     }),
-  ]);
-  const [daySales, dayRefunds, weekSales, weekRefunds, weekMovements] = staff
-    ? await Promise.all([
-        db.sale.findMany({
+    staff
+      ? db.sale.findMany({
           where: {
             tenantId: c.tenantId,
             OR: [
@@ -206,38 +224,50 @@ export async function workspace(c: Context, reportDay?: string) {
             ],
           },
           select: { totalCents: true, method: true },
-        }),
-        db.sale.findMany({
+        })
+      : [],
+    staff
+      ? db.sale.findMany({
           where: { tenantId: c.tenantId, cancelledAt: { gte: start, lte: end } },
           select: { totalCents: true, refundMethod: true },
-        }),
-        db.sale.findMany({
-          where: {
-            tenantId: c.tenantId,
-            createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
-          },
+        })
+      : [],
+    staff
+      ? db.sale.findMany({
+          where: { tenantId: c.tenantId, createdAt: { gte: weekCutoff } },
           select: { totalCents: true, createdAt: true, offlineRecordedAt: true },
-        }),
-        db.sale.findMany({
-          where: {
-            tenantId: c.tenantId,
-            cancelledAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
-          },
+        })
+      : [],
+    staff
+      ? db.sale.findMany({
+          where: { tenantId: c.tenantId, cancelledAt: { gte: weekCutoff } },
           select: { totalCents: true, cancelledAt: true },
-        }),
-        db.cashMovement.findMany({
-          where: {
-            tenantId: c.tenantId,
-            createdAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
-          },
+        })
+      : [],
+    staff
+      ? db.cashMovement.findMany({
+          where: { tenantId: c.tenantId, createdAt: { gte: weekCutoff } },
           select: { amountCents: true, createdAt: true },
-        }),
-      ])
-    : [[], [], [], [], []];
+        })
+      : [],
+    db.visit.groupBy({
+      by: ['branchId'],
+      where: { tenantId: c.tenantId, exitedAt: null },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const memberRows = staff ? (staffMemberRows ?? []) : (preloadedNonStaffMembers ?? []);
+  const activePlan = effectivePlan(tenantRecord.saasPlan, tenantRecord.subscriptionExpiresAt);
+  const features = { availability: planInfo(activePlan).paidFeatures };
+  const visibleNotifications = features.availability ? notifications : [];
+
+  // O(1) user lookup map instead of repeated accesses.find() inside memberRows.map()
+  const accessByUserId = new Map(accesses.map((a) => [a.userId, a]));
 
   const financialSeries = staff
     ? Array.from({ length: 7 }, (_, idx) => {
-        const refDate = new Date(Date.now() - (6 - idx) * DAY_MS);
+        const refDate = new Date(now.getTime() - (6 - idx) * DAY_MS);
         const dayStr = localDay(refDate, c.timezone);
         const label = formatInTimeZone(refDate, c.timezone, 'EEE dd', { locale: es });
         const incomeCents = weekSales
@@ -259,21 +289,20 @@ export async function workspace(c: Context, reportDay?: string) {
         };
       })
     : [];
+
   const dailyTotals = cashTotals({
     openingCents: 0,
     sales: daySales,
     refunds: dayRefunds,
     movements: [],
   });
-  const occupancy = await db.visit.groupBy({
-    by: ['branchId'],
-    where: { tenantId: c.tenantId, exitedAt: null },
-    _count: { _all: true },
-  });
+
+  const currentUserAccess = accessByUserId.get(c.userId);
+
   return {
     context: c,
-    currentUserPublicId: accesses.find((access) => access.userId === c.userId)?.user.publicId ?? '',
-    currentUserUsername: accesses.find((access) => access.userId === c.userId)?.user.username ?? null,
+    currentUserPublicId: currentUserAccess?.user.publicId ?? '',
+    currentUserUsername: currentUserAccess?.user.username ?? null,
     currentUserNeedsEmailVerification:
       !currentUser.emailVerified && !currentUser.phoneNumberVerified,
     dailyTotals,
@@ -291,22 +320,19 @@ export async function workspace(c: Context, reportDay?: string) {
     members: memberRows.map((m) => {
       const enrichedMemberships = m.memberships.map((s) => ({
         ...s,
-        displayStatus: membershipState(s),
+        displayStatus: membershipState(s, now),
         debtCents:
           s.status !== 'CANCELLED' && s.priceCents > s.paidCents
             ? s.priceCents - s.paidCents
             : 0,
       }));
       const totalDebtCents = enrichedMemberships.reduce((sum, s) => sum + s.debtCents, 0);
+      const userAccess = m.userId ? accessByUserId.get(m.userId) : undefined;
       return {
         ...m,
         totalDebtCents,
-        personPublicId: m.userId
-          ? (accesses.find((access) => access.userId === m.userId)?.user.publicId ?? null)
-          : null,
-        personUsername: m.userId
-          ? (accesses.find((access) => access.userId === m.userId)?.user.username ?? null)
-          : null,
+        personPublicId: userAccess?.user.publicId ?? null,
+        personUsername: userAccess?.user.username ?? null,
         ...(c.role === 'TRAINER' ? { email: null, phone: null, qrToken: '' } : {}),
         memberships: enrichedMemberships,
       };
@@ -323,7 +349,7 @@ export async function workspace(c: Context, reportDay?: string) {
     exceptions,
     freezeRequests,
     logs,
-    notifications,
+    notifications: visibleNotifications,
     appNotifications,
     stockMovements,
     occupancy,

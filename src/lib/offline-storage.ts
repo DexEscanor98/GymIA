@@ -111,11 +111,11 @@ export async function getOfflineSales(
     .sort((a, b) => a.localCreatedAt.localeCompare(b.localCreatedAt));
 }
 
-export async function removeOfflineSale(idempotencyKey: string) {
+async function removeOfflineSale(idempotencyKey: string) {
   await storeRequest(SALES, 'readwrite', (store) => store.delete(idempotencyKey));
 }
 
-export async function markOfflineSaleFailed(idempotencyKey: string, error: string) {
+async function markOfflineSaleFailed(idempotencyKey: string, error: string) {
   const sale = await storeRequest<QueuedOfflineSale | undefined>(SALES, 'readonly', (store) =>
     store.get(idempotencyKey),
   );

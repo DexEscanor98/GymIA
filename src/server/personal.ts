@@ -4,32 +4,34 @@ import { expiringWarning, membershipDaysLeft } from '@/lib/access-codes';
 import { effectivePlan, planInfo } from '@/lib/saas-plans';
 
 export async function loadPersonalPayload(userId: string) {
-  const user = await db.user.findUniqueOrThrow({
-    where: { id: userId },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      phoneNumber: true,
-      publicId: true,
-      username: true,
-      usernameChanges: true,
-      image: true,
-      emailVerified: true,
-      phoneNumberVerified: true,
-      createdAt: true,
-    },
-  });
+  // Fetch user & profile in parallel (read-first avoids unnecessary UPDATE write locks)
+  const [user, existingProfile] = await Promise.all([
+    db.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phoneNumber: true,
+        publicId: true,
+        username: true,
+        usernameChanges: true,
+        image: true,
+        emailVerified: true,
+        phoneNumberVerified: true,
+        createdAt: true,
+      },
+    }),
+    db.athleteProfile.findUnique({ where: { userId } }),
+  ]);
 
-  // Read-first avoids an unnecessary UPDATE write lock on every page load
-  let profile = await db.athleteProfile.findUnique({ where: { userId } });
-  if (!profile) {
-    profile = await db.athleteProfile.upsert({
+  const profile =
+    existingProfile ??
+    (await db.athleteProfile.upsert({
       where: { userId },
       create: { userId, publicId: user.publicId },
       update: {},
-    });
-  }
+    }));
 
   const [
     notes,
@@ -93,7 +95,7 @@ export async function loadPersonalPayload(userId: string) {
       orderBy: { createdAt: 'desc' },
     }),
     db.access.findMany({
-      where: { userId, active: true },
+      where: { userId, active: true, tenant: { deletedAt: null } },
       select: {
         role: true,
         tenant: {
@@ -117,7 +119,7 @@ export async function loadPersonalPayload(userId: string) {
       take: 10,
     }),
     db.member.findMany({
-      where: { userId },
+      where: { userId, tenant: { deletedAt: null } },
       include: {
         tenant: { select: { name: true } },
         memberships: { orderBy: { endsAt: 'desc' } },

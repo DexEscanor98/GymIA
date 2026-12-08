@@ -42,10 +42,18 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { authClient } from '@/lib/auth-client';
-import { LegalCheckoutDialog } from './legal-checkout-dialog';
-import { BarcodeFoodScanner } from './barcode-food-scanner';
 import { AppSkeleton } from './app-skeleton';
+
+const LegalCheckoutDialog = dynamic(
+  () => import('./legal-checkout-dialog').then((m) => m.LegalCheckoutDialog),
+  { ssr: false },
+);
+const BarcodeFoodScanner = dynamic(
+  () => import('./barcode-food-scanner').then((m) => m.BarcodeFoodScanner),
+  { ssr: false },
+);
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
 import {
   computeFoodForUnit,
@@ -441,8 +449,9 @@ export function PersonalDashboard({
     return () => clearTimeout(t);
   }, [notice]);
 
+  const restTimerActive = restSecondsLeft > 0;
   useEffect(() => {
-    if (restSecondsLeft <= 0) return;
+    if (!restTimerActive) return;
     const id = setInterval(() => {
       setRestSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -453,7 +462,7 @@ export function PersonalDashboard({
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [restSecondsLeft]);
+  }, [restTimerActive]);
 
   useEffect(() => {
     if (!activeSession) return;

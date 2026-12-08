@@ -41,18 +41,43 @@ import { authClient } from '@/lib/auth-client';
 import { openStatus } from '@/lib/domain';
 import type { WorkspaceData, MemberData } from '@/lib/workspace-types';
 import { planPriceCents, saasPlans, type BillingInterval } from '@/lib/saas-plans';
+import dynamic from 'next/dynamic';
+import { formatMxn, getInitials } from '@/lib/format';
 import { useOperations } from './use-operations';
-import { OperationDialog } from './operation-dialog';
-import { QrScanner } from './qr-scanner';
 import { LogoUpload } from './logo-upload';
 import { PushNotifications } from './push-notifications';
-import { LegalCheckoutDialog } from './legal-checkout-dialog';
-import { OfflineSalesDesk } from './offline-sales-desk';
-import { ExcelImportDialog } from './excel-import-dialog';
-import { WhatsAppNoticesPanel } from './whatsapp-notices-panel';
-import { PosCartDialog } from './pos-cart-dialog';
-import { GroupClassesPanel } from './group-classes-panel';
 import { AppSkeleton } from './app-skeleton';
+
+const OperationDialog = dynamic(
+  () => import('./operation-dialog').then((m) => m.OperationDialog),
+  { ssr: false },
+);
+const QrScanner = dynamic(() => import('./qr-scanner').then((m) => m.QrScanner), {
+  ssr: false,
+});
+const LegalCheckoutDialog = dynamic(
+  () => import('./legal-checkout-dialog').then((m) => m.LegalCheckoutDialog),
+  { ssr: false },
+);
+const OfflineSalesDesk = dynamic(
+  () => import('./offline-sales-desk').then((m) => m.OfflineSalesDesk),
+  { ssr: false },
+);
+const ExcelImportDialog = dynamic(
+  () => import('./excel-import-dialog').then((m) => m.ExcelImportDialog),
+  { ssr: false },
+);
+const WhatsAppNoticesPanel = dynamic(
+  () => import('./whatsapp-notices-panel').then((m) => m.WhatsAppNoticesPanel),
+  { ssr: false },
+);
+const PosCartDialog = dynamic(() => import('./pos-cart-dialog').then((m) => m.PosCartDialog), {
+  ssr: false,
+});
+const GroupClassesPanel = dynamic(
+  () => import('./group-classes-panel').then((m) => m.GroupClassesPanel),
+  { ssr: false },
+);
 import { downloadCsvExcel, printCashCutReport, printThermalTicket } from '@/lib/export-reports';
 import {
   addOfflineSale,
@@ -64,12 +89,7 @@ import {
 import type { OfflineSnapshot, QueuedOfflineSale } from '@/lib/offline-storage';
 import type { LegalAcceptanceInput } from '@/lib/legal-versions';
 import Link from 'next/link';
-const money = (c: number) =>
-  new Intl.NumberFormat('es-MX', {
-    style: 'currency',
-    currency: 'MXN',
-    maximumFractionDigits: 2,
-  }).format(c / 100);
+const money = (c: number) => formatMxn(c, { decimals: true });
 const roles = {
   OWNER: 'Dueño',
   RECEPTION: 'Recepción',
@@ -121,15 +141,7 @@ function Table({ headers, children }: { headers: string[]; children: React.React
   );
 }
 function Avatar({ name }: { name: string }) {
-  return (
-    <span className="avatar">
-      {name
-        .split(' ')
-        .slice(0, 2)
-        .map((n) => n[0])
-        .join('')}
-    </span>
-  );
+  return <span className="avatar">{getInitials(name)}</span>;
 }
 const saasPlanKey = (value: string): keyof typeof saasPlans =>
   value in saasPlans ? (value as keyof typeof saasPlans) : 'FREE';

@@ -1498,81 +1498,6 @@ td .text-button {
 .gym-signup-callout {
   margin-top: 22px;
 }
-.install-app-button {
-  position: fixed;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
-  z-index: 80;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 43px;
-  padding: 0 15px;
-  border: 1px solid #ffffffa8;
-  border-radius: 999px;
-  background: #26303de8;
-  color: #fff;
-  box-shadow: 0 8px 30px #1b273333;
-  font-size: 13px;
-  font-weight: 650;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-.install-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  background: #18202b70;
-  backdrop-filter: blur(7px);
-}
-.install-dialog {
-  position: relative;
-  width: min(100%, 430px);
-  padding: 29px;
-  border: 1px solid #ffffffc4;
-  border-radius: 24px;
-  background: #f8fafcf2;
-  box-shadow: 0 24px 80px #15223436;
-}
-.install-dialog-icon {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 19px;
-  border-radius: 15px;
-  background: #e4e9ee;
-  color: #394451;
-}
-.install-dialog h2 {
-  margin: 5px 0 12px;
-  font-size: 23px;
-}
-.install-dialog p,
-.install-dialog ol {
-  margin: 0 0 20px;
-  color: #6b7481;
-  font-size: 14px;
-  line-height: 1.65;
-}
-.install-dialog ol {
-  padding-left: 21px;
-}
-.install-close {
-  position: absolute;
-  top: 13px;
-  right: 13px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  background: #e9edf1;
-}
 .settings-public-id,
 .client-public-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -4556,18 +4481,6 @@ textarea:focus {
   opacity: 0.85;
 }
 
-.kiosk-expiry-alert {
-  margin-top: 6px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 13px;
-  background: #f6c959;
-  color: #3a2200;
-  font-size: 16px;
-}
-
 .kiosk-idle-hint {
   text-align: center;
   color: #657183;
@@ -6758,10 +6671,6 @@ body {
   }
 }
 
-.kiosk-pop {
-  animation: kioskPopIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 .kiosk-snow-layer {
   position: fixed;
   inset: 0;
@@ -7445,36 +7354,16 @@ body {
   font-size: 22px;
 }
 
-.classes-admin-grid,
 .athlete-classes-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
 }
 
-.class-admin-card {
-  padding: 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid rgba(15, 23, 42, 0.08);
-}
-
-.class-booking-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 13px;
-  padding: 6px 10px;
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.04);
-}
-
 @media (max-width: 760px) {
   .pos-grid {
     grid-template-columns: 1fr;
   }
-  .classes-admin-grid,
   .athlete-classes-grid {
     grid-template-columns: 1fr;
   }
@@ -9379,10 +9268,11 @@ dialog[open],
   min-height: 100vh;
   background: #f5f4f0;
   color: #0e1014;
+  overflow-x: clip;
 }
 
 .sa-header.ios-glass-header {
-  padding: 12px clamp(14px, 3vw, 32px) 10px;
+  padding: 12px clamp(10px, 3vw, 32px) 10px;
   background: linear-gradient(
     180deg,
     #f5f4f0 0%,
@@ -9396,6 +9286,11 @@ dialog[open],
   align-items: center;
   gap: 10px;
   cursor: pointer;
+  min-width: 0;
+}
+
+.sa-brand-text {
+  min-width: 0;
 }
 
 .sa-brand-orb {
@@ -9420,9 +9315,13 @@ dialog[open],
 }
 
 .sa-brand-chip small {
+  display: block;
   color: #6b5a42;
   font-weight: 700;
   font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 @keyframes saSpin {
@@ -9439,9 +9338,21 @@ dialog[open],
   width: 100%;
   max-width: 1260px;
   margin: 0 auto;
-  padding: 14px clamp(16px, 3vw, 32px) 120px;
+  padding: 14px clamp(12px, 3vw, 32px) 124px;
   display: grid;
-  gap: 20px;
+  gap: 18px;
+  min-width: 0;
+}
+
+.sa-alert-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sa-min-w0 {
+  min-width: 0;
 }
 
 .sa-toast {
@@ -9483,13 +9394,14 @@ dialog[open],
 .sa-hero-copy {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 
 .sa-hero-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: max-content;
+  width: fit-content;
   max-width: 100%;
   padding: 5px 12px;
   border-radius: 999px;
@@ -9498,7 +9410,8 @@ dialog[open],
   color: #e4d5be;
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
 }
 
 .sa-hero-copy h2 {
@@ -9725,6 +9638,7 @@ dialog[open],
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .sa-card-head {
@@ -10000,9 +9914,19 @@ dialog[open],
   flex-wrap: wrap;
 }
 
+.sa-search {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.sa-chip-scroll {
+  margin-bottom: 0;
+  max-width: 100%;
+}
+
 .sa-entity-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
   gap: 14px;
 }
 
@@ -10014,6 +9938,7 @@ dialog[open],
   border-radius: 18px;
   background: #faf9f7;
   border: 1px solid rgba(14, 16, 20, 0.075);
+  min-width: 0;
   transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 
@@ -10129,7 +10054,8 @@ dialog[open],
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
   border-radius: 11px;
   background: #ffffff;
   border: 1px solid rgba(14, 16, 20, 0.06);
@@ -10137,11 +10063,114 @@ dialog[open],
   font-weight: 600;
 }
 
+.sa-role-gym-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 120px;
+}
+
+.sa-role-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .sa-role-row select {
   min-height: 32px;
   padding: 4px 10px;
   border-radius: 9px;
   font-size: 12.5px;
+}
+
+.sa-mini-remove {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 38, 38, 0.22);
+  background: rgba(220, 38, 38, 0.06);
+  color: #b91c1c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sa-mini-remove:hover {
+  background: rgba(220, 38, 38, 0.14);
+}
+
+.sa-access-manager {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #f5f4f0;
+  border: 1px solid rgba(14, 16, 20, 0.07);
+}
+
+.sa-access-add-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.sa-access-add-row select {
+  min-width: 0;
+  width: 100%;
+}
+
+.sa-modal-backdrop {
+  z-index: 120;
+}
+
+.sa-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.sa-dock-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sa-dock-dot {
+  position: absolute;
+  top: -2px;
+  right: -5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+/* Responsive Tables -> Crisp Stacked Mobile Cards on <= 680px */
+.sa-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sa-responsive-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sa-responsive-table .sa-empty-row td {
+  text-align: center;
+  padding: 20px;
+  color: #646a74;
 }
 
 .sa-entity-foot {
@@ -10197,9 +10226,32 @@ dialog[open],
   background: #f5f4f0;
 }
 
+@media (max-width: 980px) {
+  .sa-apple-dock.ios-floating-dock {
+    left: 8px;
+    right: 8px;
+    padding: 5px 4px;
+    gap: 2px;
+    border-radius: 24px;
+  }
+  .sa-apple-dock.ios-floating-dock button {
+    padding: 7px 2px;
+    border-radius: 18px;
+    font-size: 10px;
+    min-width: 0;
+  }
+  .sa-apple-dock.ios-floating-dock button span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 960px) {
   .sa-hero-banner {
     grid-template-columns: 1fr;
+    gap: 18px;
   }
   .sa-split-grid {
     grid-template-columns: 1fr;
@@ -10209,11 +10261,182 @@ dialog[open],
   }
 }
 
-@media (max-width: 600px) {
-  .sa-kpi-grid {
+@media (max-width: 680px) {
+  .sa-header .ios-header-inner {
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 22px;
+  }
+  .sa-header .ios-header-actions {
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .sa-header .ios-utility-pill {
+    padding: 0 9px;
+    min-height: 34px;
+  }
+  .sa-header .ios-icon-glass,
+  .sa-header .ios-profile-pill {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .sa-card {
+    padding: 16px;
+    border-radius: 18px;
+  }
+  .sa-hero-banner {
+    padding: 18px 16px;
+    border-radius: 20px;
+  }
+  .sa-hero-mrr {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .sa-hero-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .sa-hero-actions > button:first-child {
+    grid-column: 1 / -1;
+  }
+  .sa-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sa-search {
+    flex: none;
+    width: 100%;
+  }
+  .sa-chip-scroll {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sa-chip-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .sa-chip-scroll .athlete-chip {
+    flex-shrink: 0;
+  }
+  .sa-access-add-row {
     grid-template-columns: 1fr;
+  }
+  .sa-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sa-modal-footer .inline-actions {
+    width: 100%;
+  }
+  .sa-modal-footer .inline-actions .button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Transform tables into clean stacked cards on phones */
+  .sa-responsive-table thead {
+    display: none;
+  }
+  .sa-responsive-table,
+  .sa-responsive-table tbody,
+  .sa-responsive-table tr,
+  .sa-responsive-table td {
+    display: block;
+    width: 100%;
+  }
+  .sa-responsive-table tr:not(.sa-empty-row) {
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    border-radius: 14px;
+    background: #faf9f7;
+    border: 1px solid rgba(14, 16, 20, 0.08);
+  }
+  .sa-responsive-table tr:not(.sa-empty-row) td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0;
+    border: 0;
+    border-bottom: 1px solid rgba(14, 16, 20, 0.05);
+    text-align: right;
+    word-break: break-word;
+  }
+  .sa-responsive-table tr:not(.sa-empty-row) td:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .sa-responsive-table tr:not(.sa-empty-row) td::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #646a74;
+    text-align: left;
+    flex-shrink: 0;
+  }
+  .sa-responsive-table tr:not(.sa-empty-row) td select {
+    max-width: 160px;
+  }
+}
+
+@media (max-width: 520px) {
+  .sa-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sa-kpi-card {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .sa-kpi-card strong {
+    font-size: 22px;
+  }
+  .sa-kpi-orb {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
   }
   .sa-entity-grid {
     grid-template-columns: 1fr;
+  }
+  .sa-entity-card {
+    padding: 15px;
+  }
+  .sa-compact-row {
+    padding: 9px 10px;
+  }
+  .sa-plan-bar-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+}
+
+@media (max-width: 400px) {
+  .sa-brand-chip small {
+    display: none;
+  }
+  .sa-brand-orb {
+    width: 32px;
+    height: 32px;
+  }
+  .sa-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  .sa-mini-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sa-hero-actions {
+    grid-template-columns: 1fr;
+  }
+  .sa-apple-dock.ios-floating-dock button {
+    font-size: 9px;
   }
 }

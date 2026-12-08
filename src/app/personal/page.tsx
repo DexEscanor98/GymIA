@@ -15,6 +15,8 @@ export default async function PersonalPage() {
       userId: session.user.id,
       active: true,
       role: { in: ['OWNER', 'RECEPTION', 'TRAINER'] },
+      user: { deletedAt: null },
+      tenant: { deletedAt: null },
     },
     select: { id: true },
   });
