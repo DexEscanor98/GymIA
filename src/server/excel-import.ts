@@ -549,8 +549,11 @@ export async function parseSpreadsheetFile(
     const rawEmail =
       mapping.email !== undefined ? cellToString(row[mapping.email]).toLowerCase() : '';
     const email = rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
-    const planName =
+    const rawPlanName =
       mapping.planName !== undefined ? cellToString(row[mapping.planName]).slice(0, 80) : '';
+    const planName = /^(sin\s*membres[ií]a|ningun[ao]|n\/a|-+|—)$/i.test(rawPlanName)
+      ? ''
+      : rawPlanName;
 
     const rawStarts = mapping.startsAt !== undefined ? row[mapping.startsAt] : null;
     const rawEnds = mapping.endsAt !== undefined ? row[mapping.endsAt] : null;

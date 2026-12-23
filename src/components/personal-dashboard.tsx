@@ -2897,7 +2897,7 @@ export function PersonalDashboard({
                       <input
                         value={usernameDraft}
                         onChange={(e) => checkUsername(e.target.value)}
-                        placeholder="ej. carlos_fit"
+                        placeholder="ej. mi_usuario"
                         minLength={3}
                         maxLength={24}
                         autoCapitalize="none"
@@ -3967,7 +3967,7 @@ export function PersonalDashboard({
                           <input
                             value={usernameDraft}
                             onChange={(e) => checkUsername(e.target.value)}
-                            placeholder="ej. carlos_fit"
+                            placeholder="ej. mi_usuario"
                             minLength={3}
                             maxLength={24}
                             autoCapitalize="none"

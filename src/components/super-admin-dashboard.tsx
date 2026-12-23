@@ -2083,7 +2083,7 @@ export function SuperAdminDashboard({
                   <input
                     value={userForm.username}
                     onChange={(e) => setUserForm((f) => ({ ...f, username: e.target.value }))}
-                    placeholder="ej. carlos_fit"
+                    placeholder="ej. mi_usuario"
                   />
                 </label>
                 <label className="gc-field">

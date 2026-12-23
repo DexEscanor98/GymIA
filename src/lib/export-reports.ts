@@ -1,4 +1,20 @@
-export function downloadCsvExcel(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+export const MEMBER_EXCEL_HEADERS = [
+  'ID',
+  'Nombre',
+  'Teléfono',
+  'Correo',
+  'Plan',
+  'Inicio',
+  'Vencimiento',
+  'Estado',
+] as const;
+
+export const MEMBER_EXCEL_TEMPLATE_ROWS: string[][] = [
+  ['1001', 'Cliente Ejemplo 1', '+525511223344', 'cliente1@ejemplo.com', 'Mensual', '2026-12-01', '2026-12-31', 'Activa'],
+  ['1002', 'Cliente Ejemplo 2', '+525599887766', '', 'Trimestral', '2026-12-01', '2027-03-01', 'Activa'],
+];
+
+export function downloadCsvExcel(filename: string, headers: readonly string[], rows: (string | number | null | undefined)[][]) {
   const escapeCell = (value: string | number | null | undefined) => {
     const str = String(value ?? '');
     if (/[",\n\r;]/.test(str)) return `"${str.replace(/"/g, '""')}"`;

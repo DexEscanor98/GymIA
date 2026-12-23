@@ -563,7 +563,7 @@ export function KioskScreen({ initialData }: { initialData: KioskData }) {
                 type="text"
                 autoComplete="off"
                 autoFocus
-                placeholder="Ej. @joselin o 1001"
+                placeholder="@usuario o código corto (ej. 1001)"
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);

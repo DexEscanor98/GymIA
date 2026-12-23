@@ -78,7 +78,12 @@ const GroupClassesPanel = dynamic(
   () => import('./group-classes-panel').then((m) => m.GroupClassesPanel),
   { ssr: false },
 );
-import { downloadCsvExcel, printCashCutReport, printThermalTicket } from '@/lib/export-reports';
+import {
+  downloadCsvExcel,
+  MEMBER_EXCEL_HEADERS,
+  printCashCutReport,
+  printThermalTicket,
+} from '@/lib/export-reports';
 import {
   addOfflineSale,
   getOfflineSales,
@@ -831,37 +836,29 @@ export function Dashboard({
   const exportMembersExcel = (mode: 'all' | 'debts') => {
     const list =
       mode === 'debts' ? w.members.filter((m) => (m.totalDebtCents || 0) > 0) : w.members;
+    const headers =
+      mode === 'debts' ? [...MEMBER_EXCEL_HEADERS, 'Adeudo MXN'] : [...MEMBER_EXCEL_HEADERS];
     downloadCsvExcel(
       `${w.tenant.slug}-${mode === 'debts' ? 'adeudos' : 'clientes'}-${w.reportDay}.csv`,
-      [
-        'Nombre',
-        'Código corto',
-        'Usuario',
-        'Correo',
-        'Teléfono',
-        'Membresía',
-        'Estado',
-        'Vencimiento',
-        'Adeudo MXN',
-      ],
+      headers,
       list.map((m) => {
         const s =
           m.memberships.find((x) => x.displayStatus === 'Activa' || x.displayStatus === 'Congelada') ||
           m.memberships[0];
-        return [
-          m.name,
+        const base = [
           m.accessCode || '',
-          m.personUsername ? `@${m.personUsername}` : '',
-          m.email || '',
+          m.name,
           m.phone || '',
-          s?.planName || 'Sin membresía',
-          s?.displayStatus || 'Sin membresía',
+          m.email || '',
+          s?.planName || '',
+          s ? date(s.startsAt, 'yyyy-MM-dd') : '',
           s ? date(s.endsAt, 'yyyy-MM-dd') : '',
-          ((m.totalDebtCents || 0) / 100).toFixed(2),
+          s?.displayStatus || '',
         ];
+        return mode === 'debts' ? [...base, ((m.totalDebtCents || 0) / 100).toFixed(2)] : base;
       }),
     );
-    setToast(`Exportación lista (${list.length} registros en formato Excel CSV).`);
+    setToast(`Exportación lista (${list.length} registros con el mismo formato de importación).`);
   };
   const exportSalesExcel = () => {
     downloadCsvExcel(
@@ -2289,7 +2286,7 @@ export function Dashboard({
                       <input
                         value={quickCode}
                         onChange={(e) => setQuickCode(e.target.value)}
-                        placeholder="Ej. @mariana o 1001"
+                        placeholder="@usuario o código corto (ej. 1001)"
                       />
                     </label>
                     <button className="button primary" disabled={busy || !quickCode.trim()}>

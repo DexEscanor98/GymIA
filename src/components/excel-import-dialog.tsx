@@ -3,9 +3,12 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileSpreadsheet,
   Loader2,
+  SlidersHorizontal,
   Upload,
   X,
 } from 'lucide-react';
@@ -15,6 +18,11 @@ import type {
   ParsedImportRow,
   SpreadsheetPreview,
 } from '@/server/excel-import';
+import {
+  downloadCsvExcel,
+  MEMBER_EXCEL_HEADERS,
+  MEMBER_EXCEL_TEMPLATE_ROWS,
+} from '@/lib/export-reports';
 
 type PreviewResponse = SpreadsheetPreview;
 
@@ -46,18 +54,17 @@ const FIELD_LABELS: [ImportColumnKey, string][] = [
   ['status', 'Estado'],
 ];
 
-function downloadCsv(filename: string, rows: string[][]) {
-  const escapeCell = (v: string) =>
-    /[",;\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
-  const csv = `\uFEFF${rows.map((r) => r.map(escapeCell).join(',')).join('\r\n')}`;
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const SHORT_FIELD_NAMES: Record<ImportColumnKey, string> = {
+  accessCode: 'ID',
+  name: 'Nombre',
+  lastName: 'Apellidos',
+  phone: 'Teléfono',
+  email: 'Correo',
+  planName: 'Plan',
+  startsAt: 'Inicio',
+  endsAt: 'Vencimiento',
+  status: 'Estado',
+};
 
 async function safeJson(res: Response) {
   const text = await res.text();
@@ -87,6 +94,7 @@ export function ExcelImportDialog({
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [activeSheet, setActiveSheet] = useState('');
+  const [showAdvancedMapping, setShowAdvancedMapping] = useState(false);
   const [updateExisting, setUpdateExisting] = useState(true);
   const [result, setResult] = useState<CommitResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,6 +108,7 @@ export function ExcelImportDialog({
     setPreview(null);
     setMapping({});
     setActiveSheet('');
+    setShowAdvancedMapping(false);
     setResult(null);
     setError('');
     setDragging(false);
@@ -142,7 +151,16 @@ export function ExcelImportDialog({
     setPreview(null);
     setMapping({});
     setActiveSheet('');
+    setShowAdvancedMapping(false);
     void runPreview(picked);
+  };
+
+  const updateColumn = (key: ImportColumnKey, rawValue: string) => {
+    const next: ColumnMapping = { ...mapping };
+    if (rawValue === '') delete next[key];
+    else next[key] = Number(rawValue);
+    setMapping(next);
+    if (file) void runPreview(file, next, activeSheet || undefined);
   };
 
   const commitImport = async () => {
@@ -172,6 +190,10 @@ export function ExcelImportDialog({
     }
   };
 
+  const detectedSummary = (Object.keys(SHORT_FIELD_NAMES) as ImportColumnKey[])
+    .filter((k) => mapping[k] !== undefined)
+    .map((k) => SHORT_FIELD_NAMES[k]);
+
   return (
     <div
       className="athlete-modal-backdrop"
@@ -190,15 +212,15 @@ export function ExcelImportDialog({
           <X size={20} />
         </button>
 
-        <span className="eyebrow">IMPORTACIÓN MASIVA DESDE EXCEL</span>
-        <h2>Importar lista de clientes</h2>
+        <span className="eyebrow">IMPORTAR DESDE EXCEL</span>
+        <h2>Sube tu lista de clientes</h2>
         <p className="personal-muted">
-          Sube tu archivo Excel (<code>.xlsx</code>) o CSV (<code>.csv</code>). Detectamos
-          automáticamente nombres, apellidos, códigos cortos, teléfonos y fechas de vencimiento. Si
-          un cliente no tiene código, Gymia le asigna un número corto único para el kiosco.
+          Usa la misma plantilla que al exportar tus clientes (
+          <strong>{MEMBER_EXCEL_HEADERS.join(' · ')}</strong>) o sube tu propio Excel (
+          <code>.xlsx</code> / <code>.csv</code>). Todo se detecta automáticamente.
         </p>
 
-        {/* Drag & Drop / File Picker */}
+        {/* Step 1: Dropzone / File Picker */}
         <div
           className={`excel-dropzone ${dragging ? 'dragging' : ''}`}
           onDragOver={(e) => {
@@ -216,7 +238,7 @@ export function ExcelImportDialog({
           <div className="excel-toolbar">
             <label className="button primary">
               {busy && !preview ? <Loader2 size={16} className="sa-spin" /> : <Upload size={16} />}
-              {file ? 'Cambiar archivo' : 'Seleccionar Excel o CSV'}
+              {file ? 'Elegir otro archivo' : 'Subir archivo Excel o CSV'}
               <input
                 type="file"
                 accept=".xlsx,.xlsm,.xls,.csv,.tsv,.txt"
@@ -233,30 +255,11 @@ export function ExcelImportDialog({
               type="button"
               className="button secondary"
               onClick={() =>
-                downloadCsv('plantilla-clientes-gymia.csv', [
-                  ['ID', 'Nombre', 'Teléfono', 'Correo', 'Plan', 'Inicio', 'Vencimiento', 'Estado'],
-                  [
-                    '1001',
-                    'Mariana López',
-                    '+525511223344',
-                    'mariana@ejemplo.com',
-                    'Mensual',
-                    '01/12/2026',
-                    '31/12/2026',
-                    'Activa',
-                  ],
-                  [
-                    '1002',
-                    'Carlos Pérez',
-                    '+525599887766',
-                    '',
-                    'Mensual',
-                    '05/11/2026',
-                    '08/12/2026',
-                    'Activa',
-                  ],
-                  ['', 'Sofía Ruiz', '', '', 'Trimestral', '01/12/2026', '01/03/2027', 'Activa'],
-                ])
+                downloadCsvExcel(
+                  'plantilla-clientes-gymia.csv',
+                  MEMBER_EXCEL_HEADERS,
+                  MEMBER_EXCEL_TEMPLATE_ROWS,
+                )
               }
             >
               <Download size={16} /> Descargar plantilla
@@ -269,12 +272,12 @@ export function ExcelImportDialog({
           </div>
           {!file && (
             <small className="personal-muted">
-              También puedes arrastrar y soltar tu archivo <code>.xlsx</code> o <code>.csv</code>{' '}
-              aquí (máx. 5 MB).
+              Arrastra tu archivo aquí o pulsa <strong>Subir archivo Excel o CSV</strong> (máx. 5
+              MB).
             </small>
           )}
           {busy && !preview && (
-            <small className="personal-muted">Analizando columnas y registros del archivo…</small>
+            <small className="personal-muted">Leyendo tu archivo…</small>
           )}
         </div>
 
@@ -284,12 +287,13 @@ export function ExcelImportDialog({
           </p>
         )}
 
+        {/* Step 2: Clean Preview (Advanced mapping tucked neatly behind toggle) */}
         {preview && !result && (
           <div className="excel-preview">
             {preview.sheets.length > 1 && (
               <div className="excel-sheet-bar">
-                <label className="personal-field" style={{ maxWidth: 320 }}>
-                  Hoja de Excel a importar
+                <label className="personal-field" style={{ maxWidth: 300 }}>
+                  Hoja de Excel
                   <select
                     value={activeSheet}
                     disabled={busy}
@@ -309,79 +313,138 @@ export function ExcelImportDialog({
               </div>
             )}
 
-            {preview.needsNameMapping && (
-              <div className="athlete-warn-pill">
-                <AlertTriangle size={16} />
-                <span>
-                  No reconocimos automáticamente la columna de <strong>Nombre</strong>. Selecciónala
-                  abajo en el campo <strong>Nombre *</strong> para cargar tus clientes.
-                </span>
-              </div>
-            )}
-
-            <div className="excel-mapping-grid">
-              {FIELD_LABELS.map(([key, label]) => (
-                <label key={key} className="personal-field">
-                  {label}
-                  <select
-                    value={mapping[key] ?? ''}
-                    disabled={busy}
-                    onChange={(e) => {
-                      const next: ColumnMapping = { ...mapping };
-                      if (e.target.value === '') delete next[key];
-                      else next[key] = Number(e.target.value);
-                      setMapping(next);
-                      if (file) void runPreview(file, next, activeSheet || undefined);
-                    }}
-                  >
-                    <option value="">No importar</option>
-                    {preview.headers.map((h, idx) => (
-                      <option key={`${h}-${idx}`} value={idx}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-
             {preview.needsNameMapping ? (
-              <div className="table-wrap excel-table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      {preview.headers.map((h, idx) => (
-                        <th key={`${h}-${idx}`}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.sampleRows.map((row, rIdx) => (
-                      <tr key={rIdx}>
-                        {row.map((cell, cIdx) => (
-                          <td key={cIdx}>{cell || '—'}</td>
+              <>
+                <div className="excel-quick-name-box">
+                  <div className="athlete-warn-pill">
+                    <AlertTriangle size={16} />
+                    <span>
+                      Elige qué columna de tu archivo tiene el <strong>Nombre</strong> de tus
+                      clientes:
+                    </span>
+                  </div>
+                  <div className="excel-quick-name-row">
+                    <label className="personal-field" style={{ flex: '1 1 220px' }}>
+                      Columna de Nombre *
+                      <select
+                        value={mapping.name ?? ''}
+                        disabled={busy}
+                        onChange={(e) => updateColumn('name', e.target.value)}
+                      >
+                        <option value="">Selecciona una columna…</option>
+                        {preview.headers.map((h, idx) => (
+                          <option key={`${h}-${idx}`} value={idx}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="button secondary small"
+                      onClick={() => setShowAdvancedMapping((v) => !v)}
+                    >
+                      <SlidersHorizontal size={14} />{' '}
+                      {showAdvancedMapping ? 'Ocultar más columnas' : 'Configurar más columnas'}
+                    </button>
+                  </div>
+                </div>
+
+                {showAdvancedMapping && (
+                  <div className="excel-mapping-grid">
+                    {FIELD_LABELS.map(([key, label]) => (
+                      <label key={key} className="personal-field">
+                        {label}
+                        <select
+                          value={mapping[key] ?? ''}
+                          disabled={busy}
+                          onChange={(e) => updateColumn(key, e.target.value)}
+                        >
+                          <option value="">No importar</option>
+                          {preview.headers.map((h, idx) => (
+                            <option key={`${h}-${idx}`} value={idx}>
+                              {h}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                )}
+
+                <div className="table-wrap excel-table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        {preview.headers.map((h, idx) => (
+                          <th key={`${h}-${idx}`}>{h}</th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {preview.sampleRows.map((row, rIdx) => (
+                        <tr key={rIdx}>
+                          {row.map((cell, cIdx) => (
+                            <td key={cIdx}>{cell || '—'}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             ) : (
               <>
-                <div className="excel-stats">
-                  <span className="badge green">{preview.validRows.length} clientes listos</span>
-                  {preview.errors.length > 0 && (
-                    <span className="badge amber">{preview.errors.length} fila(s) con error</span>
-                  )}
-                  <label className="athlete-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={updateExisting}
-                      onChange={(e) => setUpdateExisting(e.target.checked)}
-                    />
-                    <span>Actualizar clientes que ya existan (por código, correo o nombre)</span>
-                  </label>
+                <div className="excel-summary-bar">
+                  <div className="excel-summary-left">
+                    <span className="badge green">
+                      <CheckCircle2 size={13} /> {preview.validRows.length} cliente(s) listos
+                    </span>
+                    {preview.errors.length > 0 && (
+                      <span className="badge amber">
+                        {preview.errors.length} fila(s) omitidas
+                      </span>
+                    )}
+                    {detectedSummary.length > 0 && (
+                      <small className="personal-muted">
+                        Columnas: {detectedSummary.join(' · ')}
+                      </small>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="excel-adjust-btn"
+                    onClick={() => setShowAdvancedMapping((v) => !v)}
+                  >
+                    <SlidersHorizontal size={14} />
+                    <span>Ajustar columnas</span>
+                    {showAdvancedMapping ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </button>
                 </div>
+
+                {showAdvancedMapping && (
+                  <div className="excel-mapping-panel">
+                    <div className="excel-mapping-grid">
+                      {FIELD_LABELS.map(([key, label]) => (
+                        <label key={key} className="personal-field">
+                          {label}
+                          <select
+                            value={mapping[key] ?? ''}
+                            disabled={busy}
+                            onChange={(e) => updateColumn(key, e.target.value)}
+                          >
+                            <option value="">No importar</option>
+                            {preview.headers.map((h, idx) => (
+                              <option key={`${h}-${idx}`} value={idx}>
+                                {h}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {preview.errors.length > 0 && (
                   <div className="excel-error-list">
@@ -398,8 +461,7 @@ export function ExcelImportDialog({
                   <table>
                     <thead>
                       <tr>
-                        <th>Fila</th>
-                        <th>Código</th>
+                        <th>ID</th>
                         <th>Nombre</th>
                         <th>Plan</th>
                         <th>Vencimiento</th>
@@ -409,7 +471,6 @@ export function ExcelImportDialog({
                     <tbody>
                       {preview.validRows.slice(0, 15).map((r: ParsedImportRow) => (
                         <tr key={`${r.rowNumber}-${r.name}`}>
-                          <td>{r.rowNumber}</td>
                           <td>
                             <code>{r.accessCode || 'Auto'}</code>
                           </td>
@@ -417,7 +478,7 @@ export function ExcelImportDialog({
                             <strong>{r.name}</strong>
                             {r.warning && <small className="excel-row-warn">{r.warning}</small>}
                           </td>
-                          <td>{r.planName || 'Membresía mensual'}</td>
+                          <td>{r.planName || 'Sin plan'}</td>
                           <td>
                             {r.endsAt
                               ? new Date(r.endsAt).toLocaleDateString('es-MX')
@@ -440,9 +501,18 @@ export function ExcelImportDialog({
                 </div>
                 {preview.validRows.length > 15 && (
                   <small className="personal-muted">
-                    Mostrando los primeros 15 de {preview.validRows.length} clientes detectados.
+                    Mostrando 15 de {preview.validRows.length} clientes listos.
                   </small>
                 )}
+
+                <label className="athlete-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={updateExisting}
+                    onChange={(e) => setUpdateExisting(e.target.checked)}
+                  />
+                  <span>Si un cliente ya existe, actualizar sus datos y vencimiento</span>
+                </label>
               </>
             )}
 
@@ -455,7 +525,7 @@ export function ExcelImportDialog({
               >
                 {busy
                   ? 'Importando…'
-                  : `Importar ${preview.validRows.length} cliente(s) a la base de datos`}
+                  : `Importar ${preview.validRows.length} cliente(s)`}
               </button>
               <button type="button" className="button secondary" onClick={resetAndClose}>
                 Cancelar
@@ -464,6 +534,7 @@ export function ExcelImportDialog({
           </div>
         )}
 
+        {/* Step 3: Done */}
         {result && (
           <div className="excel-result">
             <div className="excel-result-banner">
@@ -471,7 +542,7 @@ export function ExcelImportDialog({
               <div>
                 <strong>{result.message}</strong>
                 <small>
-                  Creados: {result.created} · Actualizados: {result.updated} · Membresías:{' '}
+                  Nuevos: {result.created} · Actualizados: {result.updated} · Membresías:{' '}
                   {result.membershipsSet}
                   {result.skipped > 0 ? ` · Omitidos: ${result.skipped}` : ''}
                 </small>
@@ -495,18 +566,19 @@ export function ExcelImportDialog({
                   type="button"
                   className="button secondary"
                   onClick={() =>
-                    downloadCsv('codigos-acceso-gymia.csv', [
-                      ['Código corto', 'Nombre', 'Vencimiento', 'Acción'],
-                      ...result.imported.map((item) => [
+                    downloadCsvExcel(
+                      'codigos-acceso-gymia.csv',
+                      ['ID', 'Nombre', 'Vencimiento', 'Acción'],
+                      result.imported.map((item) => [
                         item.accessCode,
                         item.name,
                         item.endsAt ? new Date(item.endsAt).toLocaleDateString('es-MX') : '',
                         item.action === 'created' ? 'Nuevo' : 'Actualizado',
                       ]),
-                    ])
+                    )
                   }
                 >
-                  <Download size={16} /> Descargar lista con códigos cortos
+                  <Download size={16} /> Descargar lista con códigos
                 </button>
               )}
               <button type="button" className="button primary" onClick={resetAndClose}>
