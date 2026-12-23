@@ -1,4 +1,4 @@
-import { readSheet } from 'read-excel-file/node';
+import readXlsxFile from 'read-excel-file/node';
 import { fromZonedTime } from 'date-fns-tz';
 import { AppError, DAY_MS } from '@/lib/domain';
 import { normalizeAccessCode } from '@/lib/access-codes';
@@ -6,6 +6,7 @@ import { normalizeAccessCode } from '@/lib/access-codes';
 export type ImportColumnKey =
   | 'accessCode'
   | 'name'
+  | 'lastName'
   | 'phone'
   | 'email'
   | 'planName'
@@ -31,6 +32,10 @@ export type ParsedImportRow = {
 export type SpreadsheetPreview = {
   headers: string[];
   mapping: ColumnMapping;
+  sheets: string[];
+  activeSheet: string;
+  needsNameMapping: boolean;
+  sampleRows: string[][];
   totalRows: number;
   validRows: ParsedImportRow[];
   errors: { rowNumber: number; message: string }[];
@@ -38,7 +43,8 @@ export type SpreadsheetPreview = {
 
 const HEADER_PATTERNS: Record<ImportColumnKey, RegExp[]> = {
   accessCode: [
-    /^id$/i,
+    /^#$/,
+    /^id(\s*(de\s*)?(socio|cliente|miembro|usuario))?$/i,
     /codigo/i,
     /clave/i,
     /matricula/i,
@@ -49,20 +55,47 @@ const HEADER_PATTERNS: Record<ImportColumnKey, RegExp[]> = {
     /access.?code/i,
     /credencial/i,
   ],
+  lastName: [/apellido/i, /last.?name/i, /surname/i, /paterno/i],
   name: [
     /^nombre/i,
+    /nombre\s*completo/i,
     /cliente/i,
     /socio/i,
     /usuario/i,
     /miembro/i,
     /alumno/i,
+    /atleta/i,
+    /persona/i,
+    /participante/i,
+    /afiliado/i,
+    /titular/i,
+    /inscrito/i,
     /name/i,
     /integrante/i,
   ],
-  phone: [/tel(efono)?/i, /cel(ular)?/i, /whatsapp/i, /movil/i, /phone/i],
+  phone: [/tel(efono)?/i, /cel(ular)?/i, /whats(app)?/i, /movil/i, /phone/i, /contacto/i],
   email: [/correo/i, /e-?mail/i, /mail/i],
-  planName: [/plan/i, /membresia/i, /paquete/i, /tipo/i, /modalidad/i, /tarifa/i],
-  startsAt: [/inicio/i, /alta/i, /inscripcion/i, /ingreso/i, /start/i, /desde/i],
+  planName: [
+    /plan/i,
+    /membresia/i,
+    /paquete/i,
+    /mensualidad/i,
+    /cuota/i,
+    /tipo/i,
+    /modalidad/i,
+    /tarifa/i,
+    /suscripcion/i,
+  ],
+  startsAt: [
+    /inicio/i,
+    /alta/i,
+    /inscripcion/i,
+    /ingreso/i,
+    /registro/i,
+    /fecha\s*(de\s*)?(inicio|alta|ingreso|pago|inscripcion)/i,
+    /start/i,
+    /desde/i,
+  ],
   endsAt: [
     /venc(e|imiento)/i,
     /vigencia/i,
@@ -70,11 +103,12 @@ const HEADER_PATTERNS: Record<ImportColumnKey, RegExp[]> = {
     /corte/i,
     /fin(al)?/i,
     /proximo\s*pago/i,
+    /renovacion/i,
     /hasta/i,
     /end/i,
     /expire/i,
   ],
-  status: [/estado/i, /estatus/i, /status/i, /activo/i, /pagado/i, /situacion/i],
+  status: [/estado/i, /estatus/i, /status/i, /activo/i, /pagado/i, /situacion/i, /condicion/i],
 };
 
 function stripAccents(value: string): string {
@@ -82,6 +116,50 @@ function stripAccents(value: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+}
+
+function decodeTextBuffer(buffer: Buffer): string {
+  // Handle UTF-16LE / UTF-16BE BOM exported by some Excel versions
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(buffer.subarray(2));
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(buffer.subarray(2));
+  }
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    // Spanish Excel on Windows exports CSV files in Windows-1252 (Latin-1)
+    return new TextDecoder('windows-1252').decode(buffer);
+  }
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replaceAll('&nbsp;', ' ')
+    .replaceAll('&amp;', '&')
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#39;', "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseHtmlTable(html: string): string[][] {
+  const rows: string[][] = [];
+  const trMatches = html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi);
+  for (const tr of trMatches) {
+    const cells: string[] = [];
+    const cellMatches = tr[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi);
+    for (const cell of cellMatches) {
+      cells.push(decodeHtmlEntities(cell[1]));
+    }
+    if (cells.some((c) => c !== '')) rows.push(cells);
+  }
+  return rows;
 }
 
 export function parseCsvBuffer(text: string): string[][] {
@@ -137,29 +215,44 @@ export function parseCsvBuffer(text: string): string[][] {
 const SPANISH_MONTHS: Record<string, number> = {
   ene: 0,
   enero: 0,
+  jan: 0,
+  january: 0,
   feb: 1,
   febrero: 1,
+  february: 1,
   mar: 2,
   marzo: 2,
+  march: 2,
   abr: 3,
   abril: 3,
+  apr: 3,
+  april: 3,
   may: 4,
   mayo: 4,
   jun: 5,
   junio: 5,
+  june: 5,
   jul: 6,
   julio: 6,
+  july: 6,
   ago: 7,
   agosto: 7,
+  aug: 7,
+  august: 7,
   sep: 8,
   sept: 8,
   septiembre: 8,
+  september: 8,
   oct: 9,
   octubre: 9,
+  october: 9,
   nov: 10,
   noviembre: 10,
+  november: 10,
   dic: 11,
   diciembre: 11,
+  dec: 11,
+  december: 11,
 };
 
 export function parseFlexibleDate(
@@ -197,7 +290,7 @@ export function parseFlexibleDate(
   if (iso) return buildLocal(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
 
   // DD/MM/YYYY or DD-MM-YYYY or DD/MM/YY (Latin America standard)
-  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+  const dmy = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
   if (dmy) {
     let year = Number(dmy[3]);
     if (year < 100) year += year >= 70 ? 1900 : 2000;
@@ -231,7 +324,8 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
   const normalizedHeaders = headers.map((h) => stripAccents(h).toLowerCase());
   const usedIndexes = new Set<number>();
 
-  // Priority order so "No. de socio" maps to accessCode before "Socio" maps to name
+  // Priority order so "No. de socio" maps to accessCode before "Socio" maps to name,
+  // and "Apellidos" maps to lastName before "Nombre"
   const order: ImportColumnKey[] = [
     'accessCode',
     'email',
@@ -240,6 +334,7 @@ export function detectColumnMapping(headers: string[]): ColumnMapping {
     'startsAt',
     'planName',
     'status',
+    'lastName',
     'name',
   ];
 
@@ -268,7 +363,28 @@ function parseStatus(raw: unknown): ParsedImportRow['status'] {
 function cellToString(value: unknown): string {
   if (value == null) return '';
   if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : String(value);
+  }
   return String(value).trim();
+}
+
+function scoreMatrix(matrix: unknown[][]): { headerRowIndex: number; score: number } {
+  const nonEmpty = matrix.filter((r) => r.some((cell) => cell != null && String(cell).trim() !== ''));
+  if (nonEmpty.length < 2) return { headerRowIndex: 0, score: -1 };
+  let headerRowIndex = 0;
+  let bestScore = -1;
+  const maxCheck = Math.min(10, nonEmpty.length - 1);
+  for (let i = 0; i < maxCheck; i += 1) {
+    const candidateHeaders = nonEmpty[i].map(cellToString);
+    const detected = detectColumnMapping(candidateHeaders);
+    const score = Object.keys(detected).length + (detected.name !== undefined ? 2 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      headerRowIndex = i;
+    }
+  }
+  return { headerRowIndex, score: bestScore };
 }
 
 export async function parseSpreadsheetFile(
@@ -276,64 +392,147 @@ export async function parseSpreadsheetFile(
   fileName: string,
   timezone: string,
   customMapping?: ColumnMapping,
+  requestedSheetName?: string,
 ): Promise<SpreadsheetPreview> {
   const lower = fileName.toLowerCase();
-  let matrix: unknown[][];
+  const isZipMagic =
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04;
+  const isOle2LegacyXls =
+    buffer.length >= 4 &&
+    buffer[0] === 0xd0 &&
+    buffer[1] === 0xcf &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xe0;
 
-  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
-    matrix = parseCsvBuffer(buffer.toString('utf8'));
-  } else if (lower.endsWith('.xlsx')) {
+  let matrix: unknown[][] = [];
+  let sheetNames: string[] = [];
+  let activeSheet = 'Hoja 1';
+
+  if (isOle2LegacyXls) {
+    throw new AppError(
+      'Este archivo es un Excel antiguo (.xls de 1997-2003). Ábrelo en Excel o Google Sheets, elige "Guardar como" → "Libro de Excel (.xlsx)" o "CSV (.csv)" y vuelve a subirlo.',
+    );
+  }
+
+  if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || isZipMagic) {
     try {
-      matrix = await readSheet(buffer);
-    } catch {
+      const sheets = await readXlsxFile(buffer);
+      if (!sheets.length) {
+        throw new AppError('El archivo Excel no contiene hojas con datos.');
+      }
+      sheetNames = sheets.map((s) => s.sheet);
+
+      let chosen = requestedSheetName
+        ? sheets.find((s) => s.sheet === requestedSheetName)
+        : undefined;
+
+      if (!chosen) {
+        // Auto-select the sheet with the best header match & non-empty client rows
+        let bestSheet = sheets[0];
+        let bestSheetScore = -2;
+        for (const s of sheets) {
+          const { score } = scoreMatrix(s.data);
+          if (score > bestSheetScore) {
+            bestSheetScore = score;
+            bestSheet = s;
+          }
+        }
+        chosen = bestSheet;
+      }
+
+      activeSheet = chosen.sheet;
+      matrix = chosen.data;
+    } catch (error) {
+      if (error instanceof AppError) throw error;
       throw new AppError(
-        'No se pudo leer el archivo Excel (.xlsx). Verifica que no tenga contraseña o guárdalo nuevamente como .xlsx o .csv.',
+        'No se pudo leer el archivo Excel (.xlsx). Verifica que no tenga contraseña ni esté dañado, o guárdalo nuevamente como .xlsx o .csv.',
       );
+    }
+  } else if (
+    lower.endsWith('.csv') ||
+    lower.endsWith('.tsv') ||
+    lower.endsWith('.txt') ||
+    lower.endsWith('.xls')
+  ) {
+    const decoded = decodeTextBuffer(buffer);
+    if (/<table\b/i.test(decoded) && /<tr\b/i.test(decoded)) {
+      matrix = parseHtmlTable(decoded);
+      activeSheet = 'Tabla';
+      sheetNames = ['Tabla'];
+    } else if (lower.endsWith('.xls')) {
+      throw new AppError(
+        'Formato .xls antiguo no compatible. Ábrelo en Excel y guárdalo como "Libro de Excel (.xlsx)" o "CSV (.csv)".',
+      );
+    } else {
+      matrix = parseCsvBuffer(decoded);
+      activeSheet = 'CSV';
+      sheetNames = ['CSV'];
     }
   } else {
     throw new AppError(
-      'Formato no compatible. Sube un archivo Excel (.xlsx) o CSV (.csv). Si tienes un .xls antiguo, guárdalo como .xlsx desde Excel.',
+      'Formato no compatible. Sube un archivo Excel (.xlsx) o CSV (.csv).',
     );
   }
 
-  const nonEmptyRows = matrix.filter((r) => r.some((cell) => cell != null && String(cell).trim() !== ''));
+  const nonEmptyRows = matrix.filter((r) =>
+    r.some((cell) => cell != null && String(cell).trim() !== ''),
+  );
   if (nonEmptyRows.length < 2) {
-    throw new AppError('El archivo debe incluir una fila de encabezados y al menos un cliente.');
-  }
-
-  // Locate the best header row within the first 5 non-empty rows
-  let headerRowIndex = 0;
-  let bestScore = -1;
-  for (let i = 0; i < Math.min(5, nonEmptyRows.length - 1); i += 1) {
-    const candidateHeaders = nonEmptyRows[i].map(cellToString);
-    const detected = detectColumnMapping(candidateHeaders);
-    const score = Object.keys(detected).length;
-    if (score > bestScore) {
-      bestScore = score;
-      headerRowIndex = i;
-    }
-  }
-
-  const headers = nonEmptyRows[headerRowIndex].map((cell, idx) => cellToString(cell) || `Columna ${idx + 1}`);
-  const mapping: ColumnMapping = {
-    ...detectColumnMapping(headers),
-    ...(customMapping || {}),
-  };
-
-  if (mapping.name === undefined) {
     throw new AppError(
-      'No encontramos la columna de Nombre en tu archivo. Asegúrate de incluir un encabezado como "Nombre" o "Cliente".',
+      'La hoja seleccionada debe tener una fila de encabezados y al menos un cliente.',
     );
   }
+
+  const { headerRowIndex } = scoreMatrix(nonEmptyRows);
+  const maxCols = nonEmptyRows
+    .slice(headerRowIndex, headerRowIndex + 25)
+    .reduce((max, r) => Math.max(max, r.length), 0);
+
+  const rawHeaderRow = nonEmptyRows[headerRowIndex] || [];
+  const headers = Array.from({ length: maxCols }, (_, idx) => {
+    const label = cellToString(rawHeaderRow[idx]);
+    return label || `Columna ${idx + 1}`;
+  });
+
+  const mapping: ColumnMapping = customMapping
+    ? { ...customMapping }
+    : detectColumnMapping(headers);
 
   const dataRows = nonEmptyRows.slice(headerRowIndex + 1);
+  const sampleRows = dataRows
+    .slice(0, 5)
+    .map((r) => Array.from({ length: maxCols }, (_, idx) => cellToString(r[idx])));
+
+  if (mapping.name === undefined) {
+    return {
+      headers,
+      mapping,
+      sheets: sheetNames,
+      activeSheet,
+      needsNameMapping: true,
+      sampleRows,
+      totalRows: dataRows.length,
+      validRows: [],
+      errors: [],
+    };
+  }
+
   const validRows: ParsedImportRow[] = [];
   const errors: { rowNumber: number; message: string }[] = [];
 
   for (let i = 0; i < dataRows.length; i += 1) {
     const row = dataRows[i];
     const rowNumber = headerRowIndex + i + 2;
-    const rawName = cellToString(row[mapping.name]);
+    const firstPart = cellToString(row[mapping.name]);
+    const lastPart =
+      mapping.lastName !== undefined && mapping.lastName !== mapping.name
+        ? cellToString(row[mapping.lastName])
+        : '';
+    const rawName = [firstPart, lastPart].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
     if (!rawName) continue;
 
     if (rawName.length < 2) {
@@ -342,8 +541,11 @@ export async function parseSpreadsheetFile(
     }
 
     const rawCode =
-      mapping.accessCode !== undefined ? normalizeAccessCode(cellToString(row[mapping.accessCode])) : '';
-    const rawPhone = mapping.phone !== undefined ? cellToString(row[mapping.phone]).slice(0, 25) : '';
+      mapping.accessCode !== undefined
+        ? normalizeAccessCode(cellToString(row[mapping.accessCode]))
+        : '';
+    const rawPhone =
+      mapping.phone !== undefined ? cellToString(row[mapping.phone]).slice(0, 25) : '';
     const rawEmail =
       mapping.email !== undefined ? cellToString(row[mapping.email]).toLowerCase() : '';
     const email = rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
@@ -379,6 +581,10 @@ export async function parseSpreadsheetFile(
   return {
     headers,
     mapping,
+    sheets: sheetNames,
+    activeSheet,
+    needsNameMapping: false,
+    sampleRows,
     totalRows: dataRows.length,
     validRows,
     errors,

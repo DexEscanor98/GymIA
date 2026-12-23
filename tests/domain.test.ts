@@ -1,4 +1,6 @@
+import { deflateRawSync } from 'node:zlib';
 import { describe, it, expect } from 'vitest';
+import { sameOrigin } from '../src/server/http';
 import {
   membershipState,
   membershipAllows,
@@ -133,6 +135,112 @@ describe('importación de Excel / CSV de clientes', () => {
     });
     expect(preview.validRows[2].status).toBe('FROZEN');
     expect(preview.validRows[2].endsAt).not.toBeNull();
+  });
+
+  it('lee archivos .xlsx reales multi-hoja, combina Nombre+Apellidos, soporta CSV Windows-1252 y permite multipart en sameOrigin', async () => {
+    const crc32 = (buf: Buffer) => {
+      let c = 0xffffffff;
+      for (const b of buf) {
+        c ^= b;
+        for (let k = 0; k < 8; k += 1) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    };
+    const makeZip = (files: Record<string, string>) => {
+      const parts: Buffer[] = [];
+      const central: Buffer[] = [];
+      let offset = 0;
+      for (const [name, content] of Object.entries(files)) {
+        const nameBuf = Buffer.from(name, 'utf8');
+        const data = Buffer.from(content, 'utf8');
+        const comp = deflateRawSync(data);
+        const crc = crc32(data);
+        const lh = Buffer.alloc(30);
+        lh.writeUInt32LE(0x04034b50, 0);
+        lh.writeUInt16LE(20, 4);
+        lh.writeUInt16LE(8, 8);
+        lh.writeUInt32LE(crc, 14);
+        lh.writeUInt32LE(comp.length, 18);
+        lh.writeUInt32LE(data.length, 22);
+        lh.writeUInt16LE(nameBuf.length, 26);
+        parts.push(lh, nameBuf, comp);
+        const ch = Buffer.alloc(46);
+        ch.writeUInt32LE(0x02014b50, 0);
+        ch.writeUInt16LE(20, 4);
+        ch.writeUInt16LE(20, 6);
+        ch.writeUInt16LE(8, 10);
+        ch.writeUInt32LE(crc, 16);
+        ch.writeUInt32LE(comp.length, 20);
+        ch.writeUInt32LE(data.length, 24);
+        ch.writeUInt16LE(nameBuf.length, 28);
+        ch.writeUInt32LE(offset, 42);
+        central.push(ch, nameBuf);
+        offset += lh.length + nameBuf.length + comp.length;
+      }
+      const cdBuf = Buffer.concat(central);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(Object.keys(files).length, 8);
+      eocd.writeUInt16LE(Object.keys(files).length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      return Buffer.concat([...parts, cdBuf, eocd]);
+    };
+
+    const xlsx = makeZip({
+      '[Content_Types].xml':
+        '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+      '_rels/.rels':
+        '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+      'xl/workbook.xml':
+        '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Portada" sheetId="1" r:id="rId1"/><sheet name="Socios" sheetId="2" r:id="rId2"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels':
+        '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
+      'xl/worksheets/sheet1.xml':
+        '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Gym Titan</t></is></c></row></sheetData></worksheet>',
+      'xl/worksheets/sheet2.xml':
+        '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c><c r="B1" t="inlineStr"><is><t>Nombre</t></is></c><c r="C1" t="inlineStr"><is><t>Apellidos</t></is></c><c r="D1" t="inlineStr"><is><t>Vencimiento</t></is></c></row><row r="2"><c r="A2"><v>2001</v></c><c r="B2" t="inlineStr"><is><t>Ana</t></is></c><c r="C2" t="inlineStr"><is><t>Peña López</t></is></c><c r="D2" t="inlineStr"><is><t>31/12/2026</t></is></c></row></sheetData></worksheet>',
+    });
+
+    const xlsxPreview = await parseSpreadsheetFile(xlsx, 'clientes.xlsx', 'America/Mexico_City');
+    expect(xlsxPreview.activeSheet).toBe('Socios');
+    expect(xlsxPreview.sheets).toEqual(['Portada', 'Socios']);
+    expect(xlsxPreview.validRows).toHaveLength(1);
+    expect(xlsxPreview.validRows[0]).toMatchObject({
+      accessCode: '2001',
+      name: 'Ana Peña López',
+    });
+
+    const latin1Csv = Buffer.from('Nombre,Vencimiento\r\nJosé Peña,31/12/2026\r\n', 'latin1');
+    const csvPreview = await parseSpreadsheetFile(latin1Csv, 'excel-win.csv', 'America/Mexico_City');
+    expect(csvPreview.validRows[0].name).toBe('José Peña');
+
+    const unknownHeaders = await parseSpreadsheetFile(
+      Buffer.from('ColA,ColB\nJuan Perez,5511223344\n', 'utf8'),
+      'sin-encabezados.csv',
+      'America/Mexico_City',
+    );
+    expect(unknownHeaders.needsNameMapping).toBe(true);
+    expect(unknownHeaders.sampleRows).toHaveLength(1);
+
+    const multipartReq = new Request('http://localhost:3000/api/members/import', {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost:3000',
+        'content-type': 'multipart/form-data; boundary=----abc',
+      },
+    });
+    expect(() => sameOrigin(multipartReq, { allowNonJson: true })).not.toThrow();
+    expect(() => sameOrigin(multipartReq)).toThrow();
+
+    const badOriginReq = new Request('http://localhost:3000/api/members/import', {
+      method: 'POST',
+      headers: {
+        origin: 'https://evil.example',
+        'content-type': 'multipart/form-data; boundary=----abc',
+      },
+    });
+    expect(() => sameOrigin(badOriginReq, { allowNonJson: true })).toThrow();
   });
 });
 

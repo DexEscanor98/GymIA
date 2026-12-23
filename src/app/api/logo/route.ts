@@ -5,14 +5,6 @@ import { context } from '@/server/context';
 import { json, errorResponse, sameOrigin } from '@/server/http';
 import { MAX_LOGO_INPUT, optimizeLogo, saveLogo } from '@/server/logo';
 export const runtime = 'nodejs';
-function origin(request: Request) {
-  ensure(
-    request.headers.get('origin') ===
-      new URL(process.env.BETTER_AUTH_URL || 'http://localhost:3000').origin,
-    'Origen de solicitud no permitido.',
-    403,
-  );
-}
 export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
@@ -36,7 +28,7 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
   try {
-    origin(request);
+    sameOrigin(request, { allowNonJson: true });
     const tenantId = request.headers.get('x-tenant-id');
     ensure(tenantId, 'Gimnasio requerido.');
     const c = await context(tenantId);

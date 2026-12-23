@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    sameOrigin(request);
+    sameOrigin(request, { allowNonJson: true });
     const session = await auth.api.getSession({ headers: await headers() });
     ensure(session, 'Inicia sesión para continuar.', 401);
 

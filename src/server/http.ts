@@ -36,14 +36,16 @@ export function errorResponse(error: unknown) {
   console.error(error);
   return json({ error: 'No se pudo completar la operación. Intenta de nuevo.' }, 500);
 }
-export function sameOrigin(request: Request) {
+export function sameOrigin(request: Request, options: { allowNonJson?: boolean } = {}) {
   const expected = new URL(process.env.BETTER_AUTH_URL || 'http://localhost:3000').origin;
   ensure(request.headers.get('origin') === expected, 'Origen de solicitud no permitido.', 403);
-  ensure(
-    request.headers.get('content-type')?.includes('application/json'),
-    'Se requiere JSON.',
-    415,
-  );
+  if (!options.allowNonJson) {
+    ensure(
+      request.headers.get('content-type')?.includes('application/json'),
+      'Se requiere JSON.',
+      415,
+    );
+  }
 }
 export async function readBody(request: Request) {
   const text = await request.text();
